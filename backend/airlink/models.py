@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, BigInteger, Float, Boolean, DateTime, ForeignKey, JSON, Text, UniqueConstraint, CheckConstraint, Index
+from sqlalchemy import Column, String, Integer, BigInteger, Float, Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Text, UniqueConstraint, CheckConstraint, Index
 from .db import Base
 
 
@@ -422,6 +422,15 @@ class DeviceTelemetrySnapshot(Base):
     fields = Column(JSON, nullable=False)
 
 
+class RegistrationUsernameSnapshot(Base):
+    __tablename__ = 'registration_username_snapshots'
+    device_id = Column(String(36), ForeignKey('devices.id', ondelete='CASCADE'), primary_key=True)
+    user_id = Column(String(36), ForeignKey('sas4_user_connections.user_id', ondelete='CASCADE'), primary_key=True)
+    connection_key = Column(String(64), nullable=False)
+    address = Column(String(64), nullable=False)
+    clients = Column(JSON, nullable=False)
+
+
 class DeviceOutage(Base):
     __tablename__ = "device_outages"
     id = Column(String(36), primary_key=True, default=uid)
@@ -683,6 +692,24 @@ class DeyeGridHistory(Base):
     user_id = Column(String(36), ForeignKey('deye_connections.user_id', ondelete='CASCADE'), primary_key=True)
     station_id = Column(String(20), primary_key=True)
     history = Column(JSON, nullable=False, default=dict)
+
+
+class DeyeGridPeriod(Base):
+    __tablename__ = 'deye_grid_periods'
+    id = Column(String(36), primary_key=True, default=uid)
+    user_id = Column(String(36), nullable=False)
+    station_id = Column(String(20), nullable=False)
+    state = Column(String(8), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    ended_at = Column(DateTime(timezone=True))
+    last_seen_at = Column(DateTime(timezone=True), nullable=False)
+    confirmed_seconds = Column(Float, nullable=False, default=0)
+    __table_args__ = (
+        ForeignKeyConstraint(['user_id', 'station_id'],
+                             ['deye_grid_history.user_id', 'deye_grid_history.station_id'], ondelete='CASCADE'),
+        CheckConstraint("state IN ('up', 'down', 'unknown')", name='ck_deye_grid_period_state'),
+        Index('ix_deye_grid_period_station_time', 'user_id', 'station_id', 'started_at', 'id'),
+    )
 
 
 class TTLockConnection(Base):

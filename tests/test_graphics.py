@@ -4,6 +4,80 @@ from console import graphics
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolate_gpu_inventory(monkeypatch, tmp_path):
+    discover = graphics.nvidia_providers
+    monkeypatch.setattr(graphics, 'PCI_ROOT', tmp_path)
+    monkeypatch.setattr(graphics, 'nvidia_providers', lambda env: [])
+    return discover
+
+
+def test_nvidia_provider_discovery_uses_display_and_filters_names(monkeypatch, isolate_gpu_inventory):
+    def run(command, **kwargs):
+        assert command == ['/usr/bin/xrandr', '--listproviders']
+        assert kwargs['env']['DISPLAY'] == ':7'
+        assert kwargs['timeout'] == 3
+        return subprocess.CompletedProcess(command, 0,
+            'Provider 0: name:modesetting\nProvider 1: name:NVIDIA-G0\n'
+            'Provider 2: name:NVIDIA-G1\nProvider 3: name:NVIDIA-G0\n'
+            'Provider 4: name:NVIDIA-G2 unexpected suffix\n', '')
+    monkeypatch.setattr(graphics.subprocess, 'run', run)
+    assert isolate_gpu_inventory({'DISPLAY': ':7'}) == ['NVIDIA-G0', 'NVIDIA-G1']
+
+
+@pytest.mark.parametrize('error', [FileNotFoundError(), subprocess.TimeoutExpired('xrandr', 3)])
+def test_unavailable_provider_discovery_is_optional(monkeypatch, isolate_gpu_inventory, error):
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(graphics.subprocess, 'run', fail)
+    assert isolate_gpu_inventory({'DISPLAY': ':0'}) == []
+
+
+def test_failed_provider_command_does_not_use_partial_output(monkeypatch, isolate_gpu_inventory):
+    monkeypatch.setattr(graphics.subprocess, 'run', lambda *a, **kw:
+                        subprocess.CompletedProcess(a, 1, 'Provider 1: name:NVIDIA-G0\n', 'failed'))
+    assert isolate_gpu_inventory({'DISPLAY': ':0'}) == []
+
+
+def test_broken_default_nvidia_uses_second_working_provider(monkeypatch):
+    monkeypatch.setattr(graphics, 'nvidia_providers', lambda env: ['NVIDIA-G0', 'NVIDIA-G1'])
+    tried = []
+
+    def renderer(env, **kwargs):
+        provider = env.get('__NV_PRIME_RENDER_OFFLOAD_PROVIDER')
+        tried.append(provider)
+        return 'NVIDIA RTX' if provider else None
+
+    monkeypatch.setattr(graphics, 'renderer', renderer)
+    monkeypatch.setattr(graphics, 'qt_works', lambda env:
+                        env.get('__NV_PRIME_RENDER_OFFLOAD_PROVIDER') == 'NVIDIA-G1')
+    result = graphics.select_environment({'DISPLAY': ':0', 'DRI_PRIME': 'stale'})
+    assert tried == [None, 'NVIDIA-G0', 'NVIDIA-G1']
+    assert result['__NV_PRIME_RENDER_OFFLOAD_PROVIDER'] == 'NVIDIA-G1'
+    assert result['QT_WIDGETS_RHI'] == '1'
+    assert 'DRI_PRIME' not in result
+
+
+def test_secondary_mesa_gpu_used_when_default_renderers_fail(monkeypatch, tmp_path):
+    for bus, kind, driver in [('0000:01:00.0', '0x030000', 'amdgpu'),
+                              ('0000:02:00.0', '0x030200', 'i915'),
+                              ('0000:03:00.0', '0x020000', 'amdgpu'),
+                              ('0000:04:00.0', '0x030000', 'vfio-pci')]:
+        device = tmp_path / bus
+        device.mkdir()
+        (device / 'class').write_text(kind)
+        (device / 'driver').symlink_to(tmp_path / 'drivers' / driver)
+    assert graphics.mesa_devices() == ['pci-0000_01_00_0', 'pci-0000_02_00_0']
+    monkeypatch.setattr(graphics, 'renderer', lambda env, **kw:
+                        'Mesa Intel' if env.get('DRI_PRIME') == 'pci-0000_02_00_0' else None)
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: True)
+    result = graphics.select_environment({'DISPLAY': ':0'})
+    assert result['DRI_PRIME'] == 'pci-0000_02_00_0'
+    assert '__GLX_VENDOR_LIBRARY_NAME' not in result
+    assert result['AIRLINK_PANEL_RENDERER'] == 'OpenGL compositing — Mesa Intel'
+    assert 'DRI_PRIME' not in graphics.raster_environment(result)
+
+
 def test_prefers_working_nvidia_and_leaves_service_environment_unchanged(monkeypatch):
     source = {'DISPLAY': ':0', 'AIRLINK_TEST': 'preserved'}
     monkeypatch.setattr(graphics, 'renderer', lambda env, **kw: 'NVIDIA GeForce RTX 4090')

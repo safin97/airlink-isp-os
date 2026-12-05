@@ -74,9 +74,9 @@ void main() {
           );
           await tester.pumpWidget(view());
           await settleSolar(tester);
-          expect(find.text('On-grid'), findsOneWidget);
+          expect(find.text('Grid up'), findsOneWidget);
           expect(find.text('Voltage estimate'), findsOneWidget);
-          expect(find.text('Off-grid'), findsNothing);
+          expect(find.text('Grid down'), findsNothing);
           // A fresh off-grid estimate updates the existing card while retaining other devices.
           reading = {
             ...reading,
@@ -87,13 +87,13 @@ void main() {
           };
           await tester.pumpWidget(view());
           await settleSolar(tester);
-          expect(find.text('Off-grid'), findsOneWidget);
-          expect(find.text('On-grid'), findsNothing);
+          expect(find.text('Grid down'), findsOneWidget);
+          expect(find.text('Grid up'), findsNothing);
           expect(find.text('Voltage estimate'), findsOneWidget);
           expect(find.text('76%'), findsOneWidget);
           expect(find.text('4.20 kW'), findsOneWidget);
           expect(find.text('Load'), findsOneWidget);
-          // Missing/stale/offline device measurements are Unknown, even when grid power is zero.
+          // Missing readings use an explicitly assumed Grid up display, without confirming voltage.
           reading = {
             ...reading,
             'grid_availability': {
@@ -103,14 +103,17 @@ void main() {
           };
           await tester.pumpWidget(view());
           await settleSolar(tester);
-          expect(find.text('Unknown'), findsOneWidget);
-          expect(find.text('On-grid'), findsNothing);
-          expect(find.text('Off-grid'), findsNothing);
+          expect(find.text('Unknown'), findsNothing);
+          expect(find.text('Grid up'), findsOneWidget);
+          expect(find.text('Grid down'), findsNothing);
+          expect(find.text('Assumed · awaiting reading'), findsOneWidget);
           expect(find.text('Voltage estimate'), findsNothing);
           reading = {...reading, 'grid_availability': null};
           await tester.pumpWidget(view());
           await settleSolar(tester);
-          expect(find.text('Unknown'), findsOneWidget);
+          expect(find.text('Unknown'), findsNothing);
+          expect(find.text('Grid up'), findsOneWidget);
+          expect(find.text('Assumed · awaiting reading'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
         },
@@ -209,7 +212,8 @@ void main() {
       expect(find.text('5.50 kW'), findsNothing);
       expect(find.byTooltip('Cloud unavailable'), findsOneWidget);
       expect(find.text('Observed downtime: 0h 2m 0s'), findsOneWidget);
-      expect(find.text('Current outage: Unknown'), findsOneWidget);
+      expect(find.textContaining('Current outage:'), findsNothing);
+      expect(find.text('Grid up · assumed'), findsOneWidget);
       pinnedStation = '456';
       push({'456': power(6800)}, station: '456');
       await settleSolar(tester);
@@ -288,7 +292,7 @@ void main() {
     await settleSolar(tester);
     expect(find.text('Power: 2.20 kW'), findsOneWidget);
     expect(find.text('Charging · 2.20 kW'), findsOneWidget);
-    expect(find.text('Grid available · voltage estimate'), findsOneWidget);
+    expect(find.text('Grid up · voltage estimate'), findsOneWidget);
     expect(find.text('Observed uptime: 0h 30m 0s'), findsOneWidget);
     expect(find.text('Observed downtime: 0h 1m 0s'), findsOneWidget);
     reading = {

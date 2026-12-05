@@ -14,7 +14,7 @@ def number(value, low, high):
 
 def customer_ethernet_links(links, vendor):
     port = ('ether1' if vendor in ('mikrotik', 'mikrotik_switch', 'mikrotik_ccr') else
-            'eth0' if vendor in ('ubiquiti', 'ubiquiti_m5', 'ubiquiti_ac') else None)
+            'eth0' if vendor in ('ubiquiti', 'ubiquiti_m5', 'ubiquiti_ac', 'ubiquiti_airfiber') else None)
     if port:
         return [link for link in links if str(link.get('name', '')).casefold() == port]
     primary = [link for link in links if str(link.get('name', '')).casefold() == 'ether1']

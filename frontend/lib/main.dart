@@ -17,6 +17,7 @@ import 'noc_screen.dart';
 import 'tower_discovery.dart';
 import 'network_map.dart';
 import 'sas4_clients.dart';
+import 'sas4_design.dart';
 import 'sas4_connection.dart';
 import 'sas4_reports.dart';
 import 'account_panel.dart';
@@ -1149,6 +1150,14 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                         // height from Expanded, not an outer scroll view.
                         : pages[page] == 'TTLock' && canPage(page)
                         ? content()
+                        : pages[page] == 'ISP Card' && canPage(page)
+                        ? ColoredBox(
+                            color: Sas4Style.canvas,
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.all(wide ? 20 : 12),
+                              child: content(),
+                            ),
+                          )
                         : SingleChildScrollView(
                             padding: EdgeInsets.all(wide ? 28 : 16),
                             child: content(),
@@ -1420,6 +1429,12 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
           : device['vendor']) ==
       'ruijie';
 
+  bool isAirFiber(dynamic device) =>
+      (device['vendor'] == 'generic'
+          ? device['detected_vendor']
+          : device['vendor']) ==
+      'ubiquiti_airfiber';
+
   Widget deviceDowntime(Map<String, dynamic> device) {
     final seconds = device['downtime_seconds'];
     if (device['status'] == 'online') return const Text('—');
@@ -1511,7 +1526,8 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       final links = (data[field] as List? ?? []).whereType<Map>().where(
         (port) =>
             (isRuijie(device) ||
-                port['name']?.toString().toLowerCase() == 'ether1') &&
+                port['name']?.toString().toLowerCase() ==
+                    (isAirFiber(device) ? 'eth0' : 'ether1')) &&
             port['speed_mbps'] is num &&
             (port['speed_mbps'] as num).isFinite &&
             (port['speed_mbps'] as num) > 0,
@@ -2059,6 +2075,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     final data = filtered(resource);
     final hasMimosa = resource == 'devices' && data.any(isMimosa);
     final hasRuijie = resource == 'devices' && data.any(isRuijie);
+    final hasAirFiber = resource == 'devices' && data.any(isAirFiber);
     final onlyMimosa = hasMimosa && data.every(isMimosa);
     if (resource == 'devices') {
       data.sort((a, b) => compareIpAddresses(a['ip_address'], b['ip_address']));
@@ -2070,7 +2087,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       _ => [
         onlyMimosa
             ? 'Signal'
-            : hasMimosa || hasRuijie
+            : hasMimosa || hasRuijie || hasAirFiber
             ? 'Wireless SSID / Signal'
             : 'Wireless SSID',
         onlyMimosa
@@ -2078,7 +2095,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
             : hasMimosa
             ? 'Registration clients / TX / RX traffic'
             : 'Registration clients',
-        hasMimosa || hasRuijie ? 'Ethernet speed' : 'ether1 speed',
+        hasMimosa || hasRuijie || hasAirFiber
+            ? 'Ethernet speed'
+            : 'ether1 speed',
         'Uptime',
         'Downtime',
         'IP address',
@@ -2177,7 +2196,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                           row['created_at']?.toString().substring(0, 10),
                         ],
                         _ => [
-                          isRuijie(row)
+                          isRuijie(row) || isAirFiber(row)
                               ? Column(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2998,6 +3017,10 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
               Option('ubiquiti', 'Ubiquiti (other airMAX)'),
               Option('ubiquiti_m5', 'Ubiquiti airMAX M5'),
               Option('ubiquiti_ac', 'Ubiquiti airMAX AC'),
+              Option(
+                'ubiquiti_airfiber',
+                'Ubiquiti airFiber (AF60-LR / AF-5X / AF-4X)',
+              ),
               Option('mimosa', 'Mimosa'),
               Option('tenda', 'Tenda'),
               Option('tplink', 'TP-Link'),
@@ -3173,16 +3196,18 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     );
   }
 
-  Widget clients() => ispCardSystem && hasSection(api.user!, 'card_system')
-      ? CardSystem(key: ValueKey('cards-$accountRevision'), api: api)
-      : ispReports
-      ? Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
-      : Sas4Clients(
-          key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
-          api: api,
-          showDashboard: ispDashboard,
-          showOnline: ispOnline,
-        );
+  Widget clients() => Sas4Theme(
+    child: ispCardSystem && hasSection(api.user!, 'card_system')
+        ? CardSystem(key: ValueKey('cards-$accountRevision'), api: api)
+        : ispReports
+        ? Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
+        : Sas4Clients(
+            key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
+            api: api,
+            showDashboard: ispDashboard,
+            showOnline: ispOnline,
+          ),
+  );
 
   Widget alertsView({bool recent = false}) {
     final data = (recent ? list('alerts').take(5) : list('alerts')).toList();

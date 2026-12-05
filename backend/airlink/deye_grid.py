@@ -2,7 +2,9 @@
 import re
 import time
 from fastapi import HTTPException
-from .models import DeyeGridHistory, now
+from sqlalchemy import select
+from .models import DeyeGridHistory, DeyeGridPeriod, now, uid
+from .security import aware
 
 FRESH_SECONDS = 900
 MAX_POLL_GAP = 90
@@ -93,6 +95,8 @@ def record(db, user_id, station_id, sample, current=None):
     history = dict(row.history)
     stamp = observation(sample.get('observed_at'))
     state = sample.get('state', 'unknown')
+    if state not in ('up', 'down'):
+        state = 'unknown'
     if stamp is None or not 0 <= (current - stamp).total_seconds() <= FRESH_SECONDS:
         state = 'unknown'
         stamp = None
@@ -124,6 +128,7 @@ def record(db, user_id, station_id, sample, current=None):
             history['outage_seconds'] = history.get('outage_seconds', 0) + confirmed
     else:
         history.update(outage_started_at=None, outage_seconds=0)
+    record_period(db, row, history, state if eligible else 'unknown', increment, continuous, last_poll, current, stamp, previous)
     history.update(started_at=started, state=state, poll_at=current.isoformat(), eligible=eligible, tracking_from=tracking_from.isoformat(),
                    sample_at=max(filter(None, [stamp, previous])).isoformat() if stamp or previous else None,
                    reason=sample.get('reason'), voltages_v=sample.get('voltages_v', []))
@@ -142,11 +147,16 @@ def public(history, current=None):
         state = 'unknown'
     up, down = history.get('up_seconds', 0), history.get('down_seconds', 0)
     active = state == 'down' and history.get('eligible') and history.get('outage_started_at') is not None
+    period = history.get('active_period', {})
+    up_active = state == 'up' and history.get('eligible') and period.get('state') == 'up'
     return {'state': state, 'uptime_seconds': up, 'downtime_seconds': down,
+            'current_uptime_seconds': period.get('confirmed_seconds', 0) if up_active else 0 if state == 'down' else None,
+            'current_uptime_started_at': period.get('started_at') if up_active else None,
             'current_outage_seconds': history.get('outage_seconds', 0) if active else 0 if state == 'up' else None,
             'current_outage_started_at': history.get('outage_started_at') if active else None,
             'unknown_seconds': max(0, (current - started).total_seconds() - up - down) if started else 0,
             'started_at': history.get('started_at'), 'observed_at': history.get('sample_at'),
+            'checked_at': history.get('poll_at'),
             'voltages_v': history.get('voltages_v', []), 'reason': history.get('reason'),
             'method': 'voltage_estimate', 'scope': 'observed_samples'}
 
@@ -154,3 +164,62 @@ def public(history, current=None):
 def cached(db, user_id, station_id):
     row = db.get(DeyeGridHistory, (user_id, station_id))
     return public(row.history if row else {})
+
+
+def record_period(db, row, history, state, increment, continuous, last_poll, current, stamp, previous):
+    """Keep individual observed periods; never reconstruct events from old totals."""
+    db.flush()  # The account/station parent must exist before its first period.
+    active = history.get('active_period', {})
+    period = db.get(DeyeGridPeriod, active['id']) if active.get('id') else None
+    if period is not None and (period.user_id != row.user_id or period.station_id != row.station_id or period.ended_at is not None):
+        period = None
+
+    def create(kind, start):
+        value = DeyeGridPeriod(id=uid(), user_id=row.user_id, station_id=row.station_id,
+                               state=kind, started_at=start,
+                               last_seen_at=current, confirmed_seconds=0)
+        db.add(value)
+        return value
+
+    if period is not None and (not continuous or state not in ('up', 'down') or period.state not in ('up', 'down')):
+        boundary = max(aware(period.started_at), last_poll or aware(period.last_seen_at))
+        period.ended_at = boundary
+        period = None
+    if state not in ('up', 'down'):
+        history.pop('active_period', None)
+        return  # Missing measurements never create a grid-up/down event.
+    if period is not None and period.state != state:
+        period.ended_at = max(aware(period.started_at), current)
+        period.last_seen_at = period.ended_at
+        period = None
+    if period is None:
+        period = create(state, current)
+    elif state in ('up', 'down') and continuous:
+        # Increment can include an older sample; never backfill before this period.
+        confirmed = max(0, (stamp - max(previous, aware(period.started_at))).total_seconds()) if stamp and previous else 0
+        period.confirmed_seconds += min(increment, confirmed)
+    period.last_seen_at = current
+    history['active_period'] = {'id': period.id, 'state': period.state,
+                                'started_at': aware(period.started_at).isoformat(),
+                                'confirmed_seconds': period.confirmed_seconds}
+
+
+def periods(db, user_id, station_id, page=1, size=25, current=None):
+    current = current or now()
+    rows = list(db.scalars(select(DeyeGridPeriod).where(
+        DeyeGridPeriod.user_id == user_id, DeyeGridPeriod.station_id == station_id,
+        DeyeGridPeriod.state.in_(('up', 'down'))
+    ).order_by(DeyeGridPeriod.started_at.desc(), DeyeGridPeriod.id.desc()).offset((page - 1) * size).limit(size + 1)))
+    items = []
+    for row in rows[:size]:
+        ended = aware(row.ended_at) if row.ended_at else None
+        interrupted = ended is None and row.state != 'unknown' and (current - aware(row.last_seen_at)).total_seconds() > MAX_POLL_GAP
+        if interrupted:
+            ended = aware(row.last_seen_at)
+        items.append({'id': row.id, 'state': row.state, 'started_at': aware(row.started_at).isoformat(),
+                      'ended_at': ended.isoformat() if ended else None,
+                      'last_seen_at': aware(row.last_seen_at).isoformat(),
+                      'confirmed_seconds': row.confirmed_seconds if row.state != 'unknown' else None,
+                      'ongoing': ended is None, 'monitoring_interrupted': interrupted})
+    return {'items': items, 'page': page, 'has_more': len(rows) > size,
+            'availability': cached(db, user_id, station_id)}

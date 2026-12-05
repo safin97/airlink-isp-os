@@ -1,5 +1,5 @@
 """Read-only SNMP v1/v2c/v3 with bounded standard and verified vendor MIB walks."""
-from airlink.vendor_identity import identify_vendor
+from airlink.vendor_identity import identify_vendor, device_name
 from airlink.wireless_clients import ssids
 from pysnmp.proto.rfc1905 import NoSuchObject, NoSuchInstance, EndOfMibView
 from pysnmp.hlapi.v3arch.asyncio import (SnmpEngine, CommunityData, UsmUserData, UdpTransportTarget, ContextData,
@@ -7,6 +7,7 @@ from pysnmp.hlapi.v3arch.asyncio import (SnmpEngine, CommunityData, UsmUserData,
 
 # SNMPv2-MIB RFC 3418, IF-MIB RFC 2863, HOST-RESOURCES-MIB RFC 2790.
 UPTIME = "1.3.6.1.2.1.1.3.0"
+SYS_NAME = '1.3.6.1.2.1.1.5.0'
 TABLES = {
     "if_name": "1.3.6.1.2.1.31.1.1.1.1",
     "if_type": "1.3.6.1.2.1.2.2.1.3",
@@ -147,6 +148,17 @@ async def collect(address, credentials, retries, vendor="generic", link_only=Fal
             description = str(identity[1][1]) if not error and not status and len(identity or []) > 1 else ""
             vendor = identify_vendor(oid, description)
             values.update(detected_vendor=vendor, vendor_detection_source='SNMP')
+        if vendor == 'mikrotik' or vendor.startswith('ubiquiti'):
+            try:
+                name_error, name_status, _, names = await get_cmd(engine, auth, target, ContextData(),
+                    ObjectType(ObjectIdentity(SYS_NAME)), lookupMib=False)
+                for key, value in names or []:
+                    if (not name_error and not name_status and str(key) == SYS_NAME and
+                            not isinstance(value, (NoSuchObject, NoSuchInstance, EndOfMibView)) and
+                            (name := device_name(str(value)))):
+                        values['device_name'] = name
+            except Exception:
+                pass  # Optional identity must not discard valid link telemetry.
         tables = {}
         for name, oid in TABLES.items():
             if link_only and name not in ("if_name", "if_type", "if_status", "if_speed_mbps"):
@@ -187,8 +199,13 @@ async def collect(address, credentials, retries, vendor="generic", link_only=Fal
         values["interfaces"] = interfaces
         values['ethernet_ports_complete'] = all(
             getattr(tables[name], 'complete', False) for name in ('if_type', 'if_status'))
+        if vendor == 'ubiquiti_airfiber':
+            from .airfiber import collect as collect_airfiber
+            async def read(oid, textual=False):
+                return await read_table(engine, auth, target, oid, textual=textual)
+            values.update(await collect_airfiber(read, interfaces, name_missing='device_name' not in values))
         family = "ubiquiti" if vendor in ("ubiquiti", "ubiquiti_m5", "ubiquiti_ac") else vendor
-        wireless = {}
+        wireless = dict(values.get('wireless', {}))
         registration_rows = None
         counts_complete = False
         if family == 'mimosa':

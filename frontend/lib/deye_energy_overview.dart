@@ -7,9 +7,11 @@ class DeyeEnergyOverview extends StatelessWidget {
     super.key,
     required this.reading,
     this.compact = false,
+    this.onGridHistory,
   });
   final Map<String, dynamic>? reading;
   final bool compact;
+  final VoidCallback? onGridHistory;
 
   String power(String key) {
     final value = reading?[key];
@@ -156,7 +158,10 @@ class DeyeEnergyOverview extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          _GridAvailability(reading?['grid_availability']),
+          _GridAvailability(
+            reading?['grid_availability'],
+            onHistory: onGridHistory,
+          ),
         ],
       );
     }
@@ -303,7 +308,10 @@ class DeyeEnergyOverview extends StatelessWidget {
       children: [
         overview,
         const SizedBox(height: 12),
-        _GridAvailability(reading?['grid_availability']),
+        _GridAvailability(
+          reading?['grid_availability'],
+          onHistory: onGridHistory,
+        ),
       ],
     );
   }
@@ -701,23 +709,18 @@ class _GridMode extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = data is Map ? data as Map : const {};
-    final up = values['state'] == 'up', down = values['state'] == 'down';
-    final label = up
-        ? 'On-grid'
-        : down
-        ? 'Off-grid'
-        : 'Unknown';
+    final down = values['state'] == 'down';
+    final assumed = values['state'] != 'up' && !down;
+    final label = down ? 'Grid down' : 'Grid up';
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final color = up
-        ? (dark ? Colors.tealAccent.shade100 : Colors.teal.shade800)
-        : down
+    final color = down
         ? (dark ? Colors.amber.shade200 : Colors.brown.shade800)
-        : Theme.of(context).colorScheme.onSurfaceVariant;
-    final explanation = up
-        ? 'Grid voltage is present. This estimate does not confirm the inverter’s operating mode or grid relay position.'
+        : (dark ? Colors.tealAccent.shade100 : Colors.teal.shade800);
+    final explanation = assumed
+        ? 'Grid up is the display fallback while fresh grid readings are unavailable. It is assumed, not confirmed, and does not add uptime or create a restoration record.'
         : down
         ? 'Grid voltage is absent. This estimate does not confirm the inverter’s operating mode or grid relay position.'
-        : 'The grid connection cannot be determined from the available cloud measurements.';
+        : 'Grid voltage is present. This estimate does not confirm the inverter’s operating mode or grid relay position.';
     return Tooltip(
       message:
           '$explanation\n${values['reason'] ?? 'Grid measurements are unavailable.'}',
@@ -737,11 +740,7 @@ class _GridMode extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Icon(
-                  up
-                      ? Icons.power_outlined
-                      : down
-                      ? Icons.power_off_outlined
-                      : Icons.help_outline,
+                  down ? Icons.power_off_outlined : Icons.power_outlined,
                   size: 15,
                   color: color,
                 ),
@@ -755,11 +754,10 @@ class _GridMode extends StatelessWidget {
                 ),
               ],
             ),
-            if (up || down)
-              Text(
-                'Voltage estimate',
-                style: TextStyle(fontSize: 10, color: color),
-              ),
+            Text(
+              assumed ? 'Assumed · awaiting reading' : 'Voltage estimate',
+              style: TextStyle(fontSize: 10, color: color),
+            ),
           ],
         ),
       ),
@@ -768,8 +766,9 @@ class _GridMode extends StatelessWidget {
 }
 
 class _GridAvailability extends StatelessWidget {
-  const _GridAvailability(this.data);
+  const _GridAvailability(this.data, {this.onHistory});
   final dynamic data;
+  final VoidCallback? onHistory;
   String duration(dynamic value) {
     if (value is! num || !value.isFinite || value < 0) return 'Unavailable';
     final seconds = value.floor();
@@ -781,11 +780,12 @@ class _GridAvailability extends StatelessWidget {
     final values = data is Map ? data as Map : const {};
     final state = values['state'];
     final known = values['started_at'] != null;
-    final label = state == 'up'
-        ? 'Grid available · voltage estimate'
-        : state == 'down'
-        ? 'Grid unavailable · voltage estimate'
-        : 'Grid status unknown';
+    final confirmed = state == 'up' || state == 'down';
+    final label = state == 'down'
+        ? 'Grid down · voltage estimate'
+        : state == 'up'
+        ? 'Grid up · voltage estimate'
+        : 'Grid up · assumed';
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -795,9 +795,21 @@ class _GridAvailability extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Grid downtime',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          Wrap(
+            spacing: 16,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Grid downtime',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (onHistory != null)
+                TextButton.icon(
+                  onPressed: onHistory,
+                  icon: const Icon(Icons.history, size: 18),
+                  label: const Text('History'),
+                ),
+            ],
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -814,7 +826,7 @@ class _GridAvailability extends StatelessWidget {
               ),
               Tooltip(
                 message:
-                    '${values['reason'] ?? 'Grid voltage is not available from this reading.'}\nEstimates from distinct cloud voltage samples. The dashboard station is monitored while AirLink runs. Gaps, stale readings and state changes are unknown time.',
+                    '${values['reason'] ?? 'Grid voltage is not available from this reading.'}\nGrid up is assumed when readings are unavailable. Only confirmed samples count toward uptime/downtime or create history records.',
                 child: const Icon(Icons.info_outline, size: 16),
               ),
             ],
@@ -832,22 +844,44 @@ class _GridAvailability extends StatelessWidget {
                 'Observed downtime: ${known ? duration(values['downtime_seconds']) : 'Unavailable'}',
                 style: const TextStyle(fontSize: 11),
               ),
-              Text(
-                state == 'up'
-                    ? 'Current outage: None'
-                    : 'Current outage: ${known && state == 'down' ? duration(values['current_outage_seconds']) : 'Unknown'}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+              if (confirmed)
+                Text(
+                  state == 'up'
+                      ? 'Current outage: None'
+                      : 'Current outage: ${known ? duration(values['current_outage_seconds']) : 'Unavailable'}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              Text(
-                'Unknown time: ${known ? duration(values['unknown_seconds']) : 'Unavailable'}',
-                style: const TextStyle(fontSize: 11),
-              ),
+              if (confirmed)
+                Text(
+                  state == 'up'
+                      ? 'Current uptime: ${duration(values['current_uptime_seconds'])}'
+                      : 'Current uptime: None',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 5),
+          if (!confirmed && values['checked_at'] is String)
+            Text(
+              'Last checked: ${DateTime.tryParse(values['checked_at'])?.toLocal().toString().split('.').first ?? values['checked_at']}',
+              style: const TextStyle(fontSize: 11),
+            ),
+          if ((state == 'up'
+                  ? values['current_uptime_started_at']
+                  : state == 'down'
+                  ? values['current_outage_started_at']
+                  : null)
+              case final String since)
+            Text(
+              '${state == 'up' ? 'Grid up' : 'Grid down'} detected: ${DateTime.tryParse(since)?.toLocal().toString().split('.').first ?? since}',
+              style: const TextStyle(fontSize: 11),
+            ),
           Text(
             known
                 ? 'Totals since ${DateTime.tryParse(values['started_at'].toString())?.toLocal().toString().split('.').first ?? values['started_at']} · updates with confirmed cloud samples'

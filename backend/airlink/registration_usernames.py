@@ -6,11 +6,74 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from . import sas4, section_access
 from .sas4 import fetch_clients
-from .models import SAS4UserConnection
+from .models import SAS4UserConnection, Device, RegistrationUsernameSnapshot
 from .security import cipher
-from .wireless_clients import username_map
+from .wireless_clients import HISTORY_LIMIT, username, username_map
+
+
+def enrich(db, user, device, clients, timestamp, lookup):
+    """Keep SAS4 matches private to their account and connection, across restarts."""
+    candidates = [row for row in clients if not (
+        row.get('pppoe_username') and row.get('pppoe_username_status') == 'matched')
+        and row.get('pppoe_username_status') != 'ambiguous']
+    if not candidates:
+        return 'not_needed'
+    try:
+        sas4.sas4_access(user)
+        section_access.require_any(user, ('isp_card',), db)
+        connection = db.get(SAS4UserConnection, user.id)
+    except HTTPException:
+        return 'not_configured'
+    if connection is None:
+        return 'not_configured'
+    matches, status = lookup(db, user)
+    saved, snapshot, scope = {}, None, None
+    if connection is not None and status != 'not_configured':
+        scope = hashlib.sha256((connection.username + '\0' + connection.encrypted_password).encode()).hexdigest()
+        # Lock the device even for the first insert, so overlapping dialog reads
+        # cannot create duplicate history or overwrite newer saved matches.
+        db.execute(select(Device.id).where(Device.id == device.id).with_for_update()).scalar_one()
+        snapshot = db.scalar(select(RegistrationUsernameSnapshot).where(
+            RegistrationUsernameSnapshot.device_id == device.id,
+            RegistrationUsernameSnapshot.user_id == user.id).with_for_update().execution_options(populate_existing=True))
+        if snapshot and snapshot.connection_key == scope and snapshot.address == device.ip_address:
+            saved = dict(snapshot.clients)
+    stamp = timestamp.isoformat()
+    for row in candidates:
+        mac = row['mac_address']
+        if status == 'available' and mac in matches and not username(matches[mac]):
+            saved.pop(mac, None)
+            row.update(pppoe_username=None, pppoe_username_status='ambiguous')
+            row.pop('pppoe_username_observed_at', None)
+            continue
+        name = username(matches.get(mac)) if status == 'available' else None
+        # An old device address must never acquire a new account association.
+        if row.get('address', device.ip_address) != device.ip_address:
+            continue
+        if name:
+            saved[mac] = {'username': name, 'observed_at': stamp}
+            row.update(pppoe_username=name,
+                       pppoe_username_status='matched' if row.get('status') == 'up' else 'last_known',
+                       pppoe_username_observed_at=stamp)
+        elif not row.get('pppoe_username'):
+            previous = saved.get(mac)
+            if previous:
+                row.update(pppoe_username=previous['username'], pppoe_username_status='last_known',
+                           pppoe_username_observed_at=previous['observed_at'])
+            else:
+                row.update(pppoe_username=None, pppoe_username_status='pending' if status == 'pending' else 'unavailable')
+    if scope is not None:
+        saved = dict(sorted(saved.items(), key=lambda item: item[1]['observed_at'])[-HISTORY_LIMIT:])
+        if snapshot:
+            snapshot.connection_key, snapshot.address, snapshot.clients = scope, device.ip_address, saved
+        elif saved:
+            db.add(RegistrationUsernameSnapshot(device_id=device.id, user_id=user.id,
+                connection_key=scope, address=device.ip_address, clients=saved))
+        db.commit()
+    return status
 
 
 def fetch(connection, password):

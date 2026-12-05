@@ -347,6 +347,17 @@ def latest(station_id: str, user=Depends(reading_owner), db=Depends(get_db)):
         return read_station(db, connection(db, user), station_id)
 
 
+@router.get('/stations/{station_id}/grid-history')
+def grid_history(station_id: str, page: int = Query(default=1, ge=1, le=10000),
+                 user=Depends(reading_owner), db=Depends(get_db)):
+    if not station_id.isascii() or not station_id.isdigit() or not 0 < int(station_id) < 2**63:
+        raise HTTPException(422, 'Invalid station ID')
+    from . import deye_grid
+    with lock_for(user):
+        connection(db, user)
+        return deye_grid.periods(db, user.id, station_id, page=page)
+
+
 def reading_cache(row):
     # Accept caches saved by earlier versions until their next refresh.
     readings = dict((row.cache or {}).get('readings', {}))

@@ -7,7 +7,7 @@ RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin
     grub-efi-amd64-bin grub2-common efibootmgr gdisk parted dosfstools e2fsprogs squashfs-tools \
     network-manager network-manager-l2tp strongswan iproute2 iputils-ping dnsutils nftables curl ca-certificates openssl openssh-server \
     postgresql redis-server nginx python3 python3-venv python3-pip python3-pyqt6 python3-dbus \
-    python3-psutil python3-cryptography xserver-xorg xinit openbox xterm fonts-dejavu \
+    python3-psutil python3-cryptography xserver-xorg x11-xserver-utils xinit openbox xterm fonts-dejavu \
     firmware-linux-free firmware-realtek firmware-iwlwifi pciutils pci.ids sudo less locales rsync procps && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --home-dir /var/lib/airlink --create-home --shell /usr/sbin/nologin airlink && \

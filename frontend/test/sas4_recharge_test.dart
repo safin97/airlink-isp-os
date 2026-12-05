@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
+import 'package:airlink_isp_os/sas4_recharge.dart';
 import 'package:airlink_isp_os/sas4_user_details.dart';
 
 void main() {
@@ -97,7 +98,10 @@ void main() {
         );
         expect(find.text('User: customer'), findsOneWidget);
         expect(writes, isEmpty);
-        final button = find.widgetWithText(FilledButton, 'Recharge card');
+        final button = find.descendant(
+          of: find.byType(Sas4Recharge),
+          matching: find.widgetWithText(FilledButton, 'Recharge card'),
+        );
         await tester.tap(button);
         await tester.pump();
         expect(writes.length, 1);

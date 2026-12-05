@@ -11,7 +11,7 @@ BATCH_SIZE = 32
 
 def discovery_vendor_allowed(vendor, version):
     if version == '1':
-        return vendor in ('ubiquiti', 'ubiquiti_m5', 'ubiquiti_ac')
+        return vendor in ('ubiquiti', 'ubiquiti_m5', 'ubiquiti_ac', 'ubiquiti_airfiber')
     if version in ('2', '2c'):
         return vendor in ('mikrotik', 'mimosa')
     return version == '3'

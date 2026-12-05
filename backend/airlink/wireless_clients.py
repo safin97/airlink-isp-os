@@ -40,7 +40,17 @@ def remember_clients(previous, values, timestamp, address):
             rows.append(row)
         if row.get('last_status') != 'up' or row.get('address') != address:
             row['status_since'] = stamp
-        row.update({key: value for key, value in observed.items() if value is not None and value != ''})
+        row.update({key: value for key, value in observed.items()
+                    if not key.startswith('pppoe_username') and value is not None and value != ''})
+        if observed.get('pppoe_username'):
+            row.update(pppoe_username=observed['pppoe_username'], pppoe_username_status='matched',
+                       pppoe_username_observed_at=stamp)
+        elif observed.get('pppoe_username_status') == 'ambiguous':
+            row.pop('pppoe_username', None)
+            row.pop('pppoe_username_observed_at', None)
+            row['pppoe_username_status'] = 'ambiguous'
+        elif row.get('pppoe_username'):
+            row['pppoe_username_status'] = 'last_known'
         row.update(last_status='up', last_seen=stamp, checked_at=stamp, address=address)
     history.update(clients=rows, collected_at=stamp, source=source, complete=complete,
                    total=values.get('wireless_clients'))
@@ -57,6 +67,10 @@ def client_history_view(history, device, timestamp, confirmed_at=None):
                      (aware(timestamp) - aware(datetime.fromisoformat(row['checked_at']))).total_seconds()
                      <= device.poll_interval * 3 + 30)
         row['status'] = row['last_status'] if fresh else 'unknown'
+        if row.get('pppoe_username') and (
+                row['status'] != 'up' or not confirmed_at or
+                row.get('pppoe_username_observed_at') != aware(confirmed_at).isoformat()):
+            row['pppoe_username_status'] = 'last_known'
         result.append(row)
     return result
 

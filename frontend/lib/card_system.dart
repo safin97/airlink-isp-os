@@ -1,3 +1,4 @@
+import 'sas4_design.dart';
 import 'section_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +25,7 @@ class _CardSystemState extends State<CardSystem> with LanguageRebuild {
       children: [
         AppText(
           'Card System',
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -317,203 +318,250 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
   @override
   Widget build(BuildContext context) {
     if (!owner) return const AppText('Owner access required');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppText(
-          'Saved FIB PINs',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 8),
-        const AppText('Save existing SAS4 recharge card PINs for later use.'),
-        const SizedBox(height: 20),
-        Card.outlined(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Form(
-              key: form,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppText(
-                    'Add PIN code',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    key: const ValueKey('saved-card-label'),
-                    controller: label,
-                    enabled: !busy,
-                    maxLength: 120,
-                    decoration: InputDecoration(
-                      labelText: tr('Label (optional)'),
-                      border: const OutlineInputBorder(),
+    return Sas4Panel(
+      title: 'Saved FIB PINs',
+      icon: Icons.pin_outlined,
+      summary: '$total ${tr('records')}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppText('Save existing SAS4 recharge card PINs for later use.'),
+          const SizedBox(height: 20),
+          Card.outlined(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Form(
+                key: form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppText(
+                      'Add PIN code',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (profilesError != null) Text(profilesError!),
-                  profilePicker(
-                    profileId,
-                    busy ? null : (value) => setState(() => profileId = value),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const ValueKey('saved-card-price'),
-                    controller: price,
-                    enabled: !busy && profileId != null,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: tr('Card price (IQD)'),
-                      helperText: tr(
-                        'FIB customers pay this price for a card matching their profile.',
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      key: const ValueKey('saved-card-label'),
+                      controller: label,
+                      enabled: !busy,
+                      maxLength: 120,
+                      decoration: InputDecoration(
+                        labelText: tr('Label (optional)'),
+                        border: const OutlineInputBorder(),
                       ),
-                      border: const OutlineInputBorder(),
                     ),
-                    validator: (value) =>
-                        profileId == null ? null : validatePrice(value),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const ValueKey('saved-card-pin'),
-                    controller: pin,
-                    enabled: !busy,
-                    obscureText: !showPin,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    maxLength: 128,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: tr('Card PIN'),
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        tooltip: tr(showPin ? 'Hide PIN' : 'Show PIN'),
-                        onPressed: busy
-                            ? null
-                            : () => setState(() => showPin = !showPin),
-                        icon: Icon(
-                          showPin ? Icons.visibility_off : Icons.visibility,
+                    const SizedBox(height: 12),
+                    if (profilesError != null) Text(profilesError!),
+                    profilePicker(
+                      profileId,
+                      busy
+                          ? null
+                          : (value) => setState(() => profileId = value),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const ValueKey('saved-card-price'),
+                      controller: price,
+                      enabled: !busy && profileId != null,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: tr('Card price (IQD)'),
+                        helperText: tr(
+                          'FIB customers pay this price for a card matching their profile.',
+                        ),
+                        border: const OutlineInputBorder(),
+                      ),
+                      validator: (value) =>
+                          profileId == null ? null : validatePrice(value),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const ValueKey('saved-card-pin'),
+                      controller: pin,
+                      enabled: !busy,
+                      obscureText: !showPin,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      maxLength: 128,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: tr('Card PIN'),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          tooltip: tr(showPin ? 'Hide PIN' : 'Show PIN'),
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => showPin = !showPin),
+                          icon: Icon(
+                            showPin ? Icons.visibility_off : Icons.visibility,
+                          ),
                         ),
                       ),
+                      validator: (value) =>
+                          value == null ||
+                              value.trim().isEmpty ||
+                              value.trim().runes.any((c) => c < 32)
+                          ? tr('Enter the card PIN')
+                          : null,
+                      onFieldSubmitted: (_) => busy ? null : save(),
                     ),
-                    validator: (value) =>
-                        value == null ||
-                            value.trim().isEmpty ||
-                            value.trim().runes.any((c) => c < 32)
-                        ? tr('Enter the card PIN')
-                        : null,
-                    onFieldSubmitted: (_) => busy ? null : save(),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed:
-                        !canEditSection(widget.api.user ?? {}, 'card_system') ||
-                            busy
-                        ? null
-                        : save,
-                    icon: const Icon(Icons.add_card),
-                    label: const AppText('Add PIN code'),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed:
+                          !canEditSection(
+                                widget.api.user ?? {},
+                                'card_system',
+                              ) ||
+                              busy
+                          ? null
+                          : save,
+                      icon: const Icon(Icons.add_card),
+                      label: const AppText('Add PIN code'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        if (busy) const LinearProgressIndicator(),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        const SizedBox(height: 24),
-        Row(
-          children: [
-            Expanded(
+          if (busy) const LinearProgressIndicator(),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
-                '${tr('Saved cards')} ($total)',
-                style: Theme.of(context).textTheme.titleMedium,
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-            IconButton(
-              tooltip: tr('Refresh'),
-              onPressed: busy ? null : load,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
-        if (cards.isEmpty && !busy && error == null)
-          const AppText('No saved cards yet. Add a PIN code above.'),
-        for (final card in cards)
-          Card.outlined(
-            child: ListTile(
-              leading: const Icon(Icons.credit_card_outlined),
-              title: Text(
-                (card['label'] as String).isEmpty
-                    ? tr('Recharge card')
-                    : card['label'],
-              ),
-              subtitle: Text(
-                '•••••••• · ${card['state'] ?? 'available'}\n${card['profile_id'] == null ? tr('Profile and price not assigned') : '${profiles.where((p) => p['id'] == card['profile_id']).firstOrNull?['name'] ?? 'Profile #${card['profile_id']}'} · ${card['price_iqd']} IQD'}',
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: tr('Card profile and price'),
-                    onPressed: !canEditSection(widget.api.user ?? {}, 'card_system') || busy || card['state'] != 'available'
-                        ? null
-                        : () => editProfile(card),
-                    icon: const Icon(Icons.edit_outlined),
-                  ),
-                  IconButton(
-                    tooltip: tr('Copy PIN'),
-                    onPressed:
-                        busy || !['available', 'issued'].contains(card['state'])
-                        ? null
-                        : () => copy(card),
-                    icon: const Icon(Icons.copy),
-                  ),
-                  IconButton(
-                    tooltip: tr('Remove saved card'),
-                    onPressed: !canDeleteSection(widget.api.user ?? {}, 'card_system') || busy || card['state'] != 'available'
-                        ? null
-                        : () => remove(card),
-                    icon: const Icon(Icons.delete_outline),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        if (total > 50)
-          Wrap(
-            spacing: 12,
+          const SizedBox(height: 24),
+          Row(
             children: [
-              TextButton(
-                onPressed: busy || offset == 0
-                    ? null
-                    : () {
-                        offset -= 50;
-                        load();
-                      },
-                child: const AppText('Previous'),
+              Expanded(
+                child: Text(
+                  '${tr('Saved cards')} ($total)',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              TextButton(
-                onPressed: busy || offset + cards.length >= total
-                    ? null
-                    : () {
-                        offset += 50;
-                        load();
-                      },
-                child: const AppText('Next'),
+              IconButton(
+                tooltip: tr('Refresh'),
+                onPressed: busy ? null : load,
+                icon: const Icon(Icons.refresh),
               ),
             ],
           ),
-      ],
+          if (cards.isEmpty && !busy && error == null)
+            const AppText('No saved cards yet. Add a PIN code above.'),
+          if (cards.isNotEmpty)
+            Sas4Table(
+              child: DataTable(
+                columns: [
+                  for (final label in [
+                    'Label',
+                    'PIN',
+                    'Profile',
+                    'Status',
+                    'Actions',
+                  ])
+                    DataColumn(label: AppText(label)),
+                ],
+                rows: [
+                  for (final card in cards)
+                    DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            (card['label'] as String).isEmpty
+                                ? tr('Recharge card')
+                                : card['label'],
+                          ),
+                        ),
+                        const DataCell(Text('••••••••')),
+                        DataCell(
+                          Text(
+                            card['profile_id'] == null
+                                ? tr('Profile and price not assigned')
+                                : '${profiles.where((p) => p['id'] == card['profile_id']).firstOrNull?['name'] ?? 'Profile #${card['profile_id']}'} · ${card['price_iqd']} IQD',
+                          ),
+                        ),
+                        DataCell(Text('${card['state'] ?? 'available'}')),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: tr('Card profile and price'),
+                                onPressed:
+                                    !canEditSection(
+                                          widget.api.user ?? {},
+                                          'card_system',
+                                        ) ||
+                                        busy ||
+                                        card['state'] != 'available'
+                                    ? null
+                                    : () => editProfile(card),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                tooltip: tr('Copy PIN'),
+                                onPressed:
+                                    busy ||
+                                        ![
+                                          'available',
+                                          'issued',
+                                        ].contains(card['state'])
+                                    ? null
+                                    : () => copy(card),
+                                icon: const Icon(Icons.copy),
+                              ),
+                              IconButton(
+                                tooltip: tr('Remove saved card'),
+                                onPressed:
+                                    !canDeleteSection(
+                                          widget.api.user ?? {},
+                                          'card_system',
+                                        ) ||
+                                        busy ||
+                                        card['state'] != 'available'
+                                    ? null
+                                    : () => remove(card),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          if (total > 50)
+            Wrap(
+              spacing: 12,
+              children: [
+                TextButton(
+                  onPressed: busy || offset == 0
+                      ? null
+                      : () {
+                          offset -= 50;
+                          load();
+                        },
+                  child: const AppText('Previous'),
+                ),
+                TextButton(
+                  onPressed: busy || offset + cards.length >= total
+                      ? null
+                      : () {
+                          offset += 50;
+                          load();
+                        },
+                  child: const AppText('Next'),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

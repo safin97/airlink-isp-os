@@ -16,6 +16,7 @@ void main() {
     (vendor: 'mikrotik_ccr', add: false, profile: null),
     (vendor: 'mikrotik_ccr', add: true, profile: null),
     (vendor: 'ubiquiti_ac', add: false, profile: 'private'),
+    (vendor: 'ubiquiti_airfiber', add: false, profile: 'private'),
     (vendor: 'mimosa', add: false, profile: 'private'),
     (vendor: 'mimosa', add: false, profile: null),
     (vendor: 'mimosa', add: true, profile: null),

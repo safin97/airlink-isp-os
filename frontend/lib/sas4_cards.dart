@@ -1,3 +1,4 @@
+import 'sas4_design.dart';
 import 'section_access.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -120,7 +121,11 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
     'delete': 'Delete series',
   };
 
-  bool allowedAction(String action) => actions[action] == true && (action == 'delete' ? canDeleteSection(widget.api.user ?? {}, 'card_system') : canEditSection(widget.api.user ?? {}, 'card_system'));
+  bool allowedAction(String action) =>
+      actions[action] == true &&
+      (action == 'delete'
+          ? canDeleteSection(widget.api.user ?? {}, 'card_system')
+          : canEditSection(widget.api.user ?? {}, 'card_system'));
 
   Future<void> change(Map row, String action) async {
     if (changing || busy || !allowedAction(action)) return;
@@ -264,195 +269,199 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
     final columns = result?['columns'] as List? ?? [];
     final page = result?['page'] as int? ?? 1;
     final last = result?['last_page'] as int? ?? 1;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          series == null ? tr('SAS4 Radius cards') : '${tr('Series')}: $series',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        const AppText('Live cards from your saved SAS4 Radius connection.'),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (series != null)
-              OutlinedButton.icon(
-                onPressed: changing ? null : () => openSeries(null),
-                icon: const Icon(Icons.arrow_back),
-                label: const AppText('All series'),
-              ),
-            SizedBox(
-              width: 240,
-              child: TextField(
-                key: const ValueKey('radius-card-search'),
-                controller: search,
-                enabled: !changing,
-                maxLength: 200,
-                decoration: InputDecoration(
-                  labelText: tr('Search'),
-                  counterText: '',
-                  prefixIcon: const Icon(Icons.search),
-                ),
-                onChanged: (_) {
-                  debounce?.cancel();
-                  version++;
-                  debounce = Timer(
-                    const Duration(milliseconds: 400),
-                    () => load(),
-                  );
+    return Sas4Panel(
+      title: series == null ? 'SAS4 Radius cards' : '${tr('Series')}: $series',
+      icon: Icons.credit_card_outlined,
+      summary: result == null ? null : '${result!['total']} ${tr('records')}',
+      actions: [
+        IconButton(
+          tooltip: tr('Refresh'),
+          onPressed: busy || changing
+              ? null
+              : () {
+                  load(page: page);
+                  loadManagers();
                 },
-                onSubmitted: (_) => load(),
-              ),
-            ),
-            if (series == null)
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppText('Live cards from your saved SAS4 Radius connection.'),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (series != null)
+                OutlinedButton.icon(
+                  onPressed: changing ? null : () => openSeries(null),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const AppText('All series'),
+                ),
               SizedBox(
                 width: 240,
-                child: DropdownButtonFormField<int>(
-                  initialValue: managerId,
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: tr('Owner')),
-                  items: [
-                    const DropdownMenuItem(
-                      value: -1,
-                      child: AppText('All managers'),
-                    ),
-                    for (final manager in managers)
-                      DropdownMenuItem(
-                        value: manager['id'] as int,
-                        child: Text(manager['username']),
-                      ),
-                  ],
-                  onChanged: changing || busy
-                      ? null
-                      : (value) {
-                          setState(() => managerId = value ?? -1);
-                          load();
-                        },
+                child: TextField(
+                  key: const ValueKey('radius-card-search'),
+                  controller: search,
+                  enabled: !changing,
+                  maxLength: 200,
+                  decoration: InputDecoration(
+                    labelText: tr('Search'),
+                    counterText: '',
+                    prefixIcon: const Icon(Icons.search),
+                  ),
+                  onChanged: (_) {
+                    debounce?.cancel();
+                    version++;
+                    debounce = Timer(
+                      const Duration(milliseconds: 400),
+                      () => load(),
+                    );
+                  },
+                  onSubmitted: (_) => load(),
                 ),
               ),
-            if (series != null)
-              OutlinedButton.icon(
-                onPressed: busy || changing
-                    ? null
-                    : () {
-                        setState(() {
-                          reveal = !reveal;
-                          result = null;
-                        });
-                        load(page: page);
-                      },
-                icon: Icon(reveal ? Icons.visibility_off : Icons.visibility),
-                label: AppText(reveal ? 'Hide PINs' : 'Show PINs'),
-              ),
-            IconButton(
-              tooltip: tr('Refresh'),
-              onPressed: busy || changing
-                  ? null
-                  : () {
-                      load(page: page);
-                      loadManagers();
-                    },
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
-        if (managerError != null && series == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(managerError!),
-          ),
-        const SizedBox(height: 16),
-        if (busy || changing) const LinearProgressIndicator(),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        if (result != null && rows.isEmpty)
-          const AppText('No SAS4 cards found.'),
-        if (rows.isNotEmpty)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columns: [
-                for (final column in columns)
-                  DataColumn(label: AppText(column['label'])),
-                if (series == null) const DataColumn(label: AppText('Actions')),
-              ],
-              rows: [
-                for (final row in rows)
-                  DataRow(
-                    cells: [
-                      for (final column in columns)
-                        DataCell(
-                          column['key'] == 'series' && actions['cards'] == true
-                              ? TextButton(
-                                  onPressed: busy || changing
-                                      ? null
-                                      : () => openSeries('${row['series']}'),
-                                  child: Text('${row['series']}'),
-                                )
-                              : SelectableText(
-                                  display(row[column['key']], column['key']),
-                                ),
-                        ),
-                      if (series == null)
-                        DataCell(
-                          PopupMenuButton<String>(
-                            tooltip: tr('Manage series'),
-                            enabled:
-                                !busy &&
-                                !changing &&
-                                actionLabels.keys.any(
-                                  (key) => allowedAction(key),
-                                ),
-                            onSelected: (action) => change(row as Map, action),
-                            itemBuilder: (_) => [
-                              for (final action in actionLabels.entries)
-                                if (allowedAction(action.key))
-                                  PopupMenuItem(
-                                    value: action.key,
-                                    child: AppText(action.value),
-                                  ),
-                            ],
-                          ),
+              if (series == null)
+                SizedBox(
+                  width: 240,
+                  child: DropdownButtonFormField<int>(
+                    initialValue: managerId,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: tr('Owner')),
+                    items: [
+                      const DropdownMenuItem(
+                        value: -1,
+                        child: AppText('All managers'),
+                      ),
+                      for (final manager in managers)
+                        DropdownMenuItem(
+                          value: manager['id'] as int,
+                          child: Text(manager['username']),
                         ),
                     ],
+                    onChanged: changing || busy
+                        ? null
+                        : (value) {
+                            setState(() => managerId = value ?? -1);
+                            load();
+                          },
                   ),
-              ],
-            ),
-          ),
-        if (result != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Wrap(
-              spacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('${result!['total']} ${tr('records')} · $page / $last'),
-                TextButton(
-                  onPressed: busy || changing || page <= 1
-                      ? null
-                      : () => load(page: page - 1),
-                  child: const AppText('Previous'),
                 ),
-                TextButton(
-                  onPressed: busy || changing || page >= last
+              if (series != null)
+                OutlinedButton.icon(
+                  onPressed: busy || changing
                       ? null
-                      : () => load(page: page + 1),
-                  child: const AppText('Next'),
+                      : () {
+                          setState(() {
+                            reveal = !reveal;
+                            result = null;
+                          });
+                          load(page: page);
+                        },
+                  icon: Icon(reveal ? Icons.visibility_off : Icons.visibility),
+                  label: AppText(reveal ? 'Hide PINs' : 'Show PINs'),
                 ),
-              ],
-            ),
+            ],
           ),
-      ],
+          if (managerError != null && series == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(managerError!),
+            ),
+          const SizedBox(height: 16),
+          if (busy || changing) const LinearProgressIndicator(),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (result != null && rows.isEmpty)
+            const AppText('No SAS4 cards found.'),
+          if (rows.isNotEmpty)
+            Sas4Table(
+              child: DataTable(
+                columns: [
+                  for (final column in columns)
+                    DataColumn(label: AppText(column['label'])),
+                  if (series == null)
+                    const DataColumn(label: AppText('Actions')),
+                ],
+                rows: [
+                  for (final row in rows)
+                    DataRow(
+                      cells: [
+                        for (final column in columns)
+                          DataCell(
+                            column['key'] == 'series' &&
+                                    actions['cards'] == true
+                                ? TextButton(
+                                    onPressed: busy || changing
+                                        ? null
+                                        : () => openSeries('${row['series']}'),
+                                    child: Text('${row['series']}'),
+                                  )
+                                : SelectableText(
+                                    display(row[column['key']], column['key']),
+                                  ),
+                          ),
+                        if (series == null)
+                          DataCell(
+                            PopupMenuButton<String>(
+                              tooltip: tr('Manage series'),
+                              enabled:
+                                  !busy &&
+                                  !changing &&
+                                  actionLabels.keys.any(
+                                    (key) => allowedAction(key),
+                                  ),
+                              onSelected: (action) =>
+                                  change(row as Map, action),
+                              itemBuilder: (_) => [
+                                for (final action in actionLabels.entries)
+                                  if (allowedAction(action.key))
+                                    PopupMenuItem(
+                                      value: action.key,
+                                      child: AppText(action.value),
+                                    ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          if (result != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Wrap(
+                spacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('${result!['total']} ${tr('records')} · $page / $last'),
+                  TextButton(
+                    onPressed: busy || changing || page <= 1
+                        ? null
+                        : () => load(page: page - 1),
+                    child: const AppText('Previous'),
+                  ),
+                  TextButton(
+                    onPressed: busy || changing || page >= last
+                        ? null
+                        : () => load(page: page + 1),
+                    child: const AppText('Next'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

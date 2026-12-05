@@ -11,7 +11,7 @@ from airlink.models import Device, DeviceOutage, SNMPProfile, Metric, Interface,
 from airlink.security import aware, cipher
 from .snmp import collect, interface_rate
 from airlink.device_api import collect_api
-from airlink.vendor_identity import merge_vendor
+from airlink.vendor_identity import merge_vendor, device_name
 from airlink.tower_api import configuration as tower_configuration
 from airlink.device_telemetry import remember
 
@@ -119,6 +119,11 @@ async def poll(device_id, semaphore):
                     obj.speed_mbps = interface.get("speed_mbps")
                     obj.oper_status = interface.get("status")
                 up = values["icmp_up"] or values.get("snmp_up", False) or values.get("api_up", False)
+                vendor = values.get('detected_vendor', device.vendor) if device.vendor == 'generic' else device.vendor
+                reported_name = device_name(values.get('device_name'))
+                if values.get('snmp_up') and reported_name and (
+                        vendor in ('mikrotik', 'mikrotik_switch', 'mikrotik_ccr') or vendor.startswith('ubiquiti')):
+                    device.name = reported_name
                 remember(db, device, values, timestamp)
                 if up:
                     if device.status == 'offline' and device.down_since is not None:

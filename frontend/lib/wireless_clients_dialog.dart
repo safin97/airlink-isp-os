@@ -62,7 +62,14 @@ class _WirelessClientsDialogState extends State<WirelessClientsDialog> {
   Widget build(BuildContext context) {
     final original = ((data?['clients'] as List?) ?? [])
         .map(
-          (row) => error == null ? row : {...row as Map, 'status': 'unknown'},
+          (row) => error == null
+              ? row
+              : {
+                  ...row as Map,
+                  'status': 'unknown',
+                  if (row['pppoe_username'] != null)
+                    'pppoe_username_status': 'last_known',
+                },
         )
         .toList();
     // Partition instead of an unstable sort: retain first-seen order per group.
@@ -147,7 +154,7 @@ class _WirelessClientsDialogState extends State<WirelessClientsDialog> {
                 ),
               if (rows.isNotEmpty)
                 const AppText(
-                  'PPPoE usernames require a unique MAC match in active sessions. Unmatched clients show Unavailable.',
+                  'PPPoE usernames require a unique MAC match. Saved usernames remain visible as Last known when a current match is unavailable. Offline and unknown clients keep their last reported SSID and signal.',
                 ),
               if (rows.isNotEmpty &&
                   data!['username_lookup_status'] == 'not_configured')
@@ -199,12 +206,39 @@ class _WirelessClientsDialogState extends State<WirelessClientsDialog> {
                                     SelectableText(row['mac_address'] ?? '—'),
                                   ),
                                   DataCell(
-                                    Text(
-                                      row['pppoe_username'] ??
-                                          (row['pppoe_username_status'] ==
-                                                  'pending'
-                                              ? 'Checking…'
-                                              : 'Unavailable'),
+                                    Tooltip(
+                                      message:
+                                          row['pppoe_username_observed_at'] !=
+                                              null
+                                          ? 'Last matched: ${localTime(row['pppoe_username_observed_at'])}'
+                                          : row['pppoe_username_status'] ==
+                                                'ambiguous'
+                                          ? 'More than one username matches this MAC address.'
+                                          : 'No confirmed username observation time.',
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            row['pppoe_username'] ??
+                                                (row['pppoe_username_status'] ==
+                                                        'pending'
+                                                    ? 'Checking…'
+                                                    : 'Unavailable'),
+                                          ),
+                                          if (row['pppoe_username'] != null &&
+                                              row['pppoe_username_status'] ==
+                                                  'last_known')
+                                            Text(
+                                              'Last known',
+                                              style: Theme.of(
+                                                context,
+                                              ).textTheme.labelSmall,
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                   DataCell(

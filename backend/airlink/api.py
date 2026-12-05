@@ -24,10 +24,12 @@ from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
 from . import system_terminal, remote_ssh
+from . import sas4_export
 from .models import DeviceTelemetrySnapshot
 from .customer_probes import service as customer_probe_service
 from .customer_collector import service as customer_collector_service
 from .registration_usernames import service as registration_username_service
+from .registration_usernames import enrich as enrich_registration_usernames
 from .wireless_clients import registration_state
 from . import snmp_discovery
 from .schemas import SNMPDiscoveryInput, SNMPPublicProfileInput, DeviceSNMPAssignment, DeviceEthernetDisplay, DeviceEthernetResolve
@@ -71,6 +73,7 @@ async def lifespan(app):
         registration_username_service.stop()
         customer_probe_service.stop()
         system_stats_service.stop()
+        sas4_export.service.stop()
         if task:
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -95,6 +98,7 @@ app.include_router(telegram_account.router)
 app.include_router(recharge_telegram.router)
 app.include_router(twilio_whatsapp.router)
 app.include_router(sas4.router)
+app.include_router(sas4_export.router)
 app.include_router(sas4_reports.router)
 app.include_router(payments.router)
 app.include_router(card_system.router)
@@ -1152,14 +1156,8 @@ def wireless_clients(device_id: str, user=Depends(current_user), db=Depends(get_
     snapshot = db.get(DeviceTelemetrySnapshot, device_id)
     result = registration_state(device, metric, snapshot, now())
     clients = result['clients']
-    lookup_status = 'not_needed'
-    unmatched = [row for row in clients if row.get('status') != 'down' and not row.get('pppoe_username') and row.get('pppoe_username_status') != 'ambiguous']
-    if unmatched:
-        matches, lookup_status = registration_username_service.lookup(db, user)
-        for row in unmatched:
-            row['pppoe_username'] = matches.get(row['mac_address'])
-            row['pppoe_username_status'] = ('matched' if row['pppoe_username'] else
-                'ambiguous' if row['mac_address'] in matches else lookup_status if lookup_status == 'pending' else 'unavailable')
+    lookup_status = enrich_registration_usernames(db, user, device, clients, now(),
+                                                  registration_username_service.lookup)
     return {**result, 'username_lookup_status': lookup_status}
 
 

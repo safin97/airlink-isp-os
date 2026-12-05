@@ -5,6 +5,7 @@ Qt still rasterizes ordinary widgets on the CPU; RHI composites them with GL.
 """
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -13,7 +14,50 @@ HERE = Path(__file__).resolve().parent
 GRAPHICS_KEYS = ('__NV_PRIME_RENDER_OFFLOAD', '__GLX_VENDOR_LIBRARY_NAME',
                  '__NV_PRIME_RENDER_OFFLOAD_PROVIDER', 'QT_WIDGETS_RHI',
                  'QT_WIDGETS_RHI_BACKEND', 'QT_WIDGETS_HIGHDPI_DOWNSCALE', 'QT_XCB_GL_INTEGRATION',
-                 'AIRLINK_PANEL_RENDERER')
+                 'AIRLINK_PANEL_RENDERER', 'DRI_PRIME')
+PCI_ROOT = Path('/sys/bus/pci/devices')
+
+
+def nvidia_providers(environment):
+    """Ask this X server which NVIDIA offload devices it actually exposes."""
+    try:
+        result = subprocess.run(['/usr/bin/xrandr', '--listproviders'],
+                                env={**environment, 'LC_ALL': 'C'}, capture_output=True,
+                                text=True, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode:
+        return []
+    return list(dict.fromkeys(re.findall(r'\bname:\s*(NVIDIA-[A-Za-z0-9_-]+)\s*$',
+                                        result.stdout, re.MULTILINE)))[:8]
+
+
+def mesa_devices():
+    """Use PCI addresses rather than unstable GPU enumeration indexes."""
+    devices = []
+    for path in sorted(PCI_ROOT.glob('*')):
+        if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', path.name):
+            continue
+        try:
+            if int((path / 'class').read_text().strip(), 16) >> 16 != 0x03:
+                continue
+            if not (path / 'driver').is_symlink() or (path / 'driver').resolve().name not in {
+                    'amdgpu', 'radeon', 'i915', 'xe', 'nouveau'}:
+                continue
+        except (OSError, ValueError):
+            continue
+        devices.append('pci-' + path.name.replace(':', '_').replace('.', '_'))
+    return devices[:8]
+
+
+def hardware_candidates(gl):
+    nvidia = {**gl, '__NV_PRIME_RENDER_OFFLOAD': '1', '__GLX_VENDOR_LIBRARY_NAME': 'nvidia'}
+    yield nvidia, True
+    for provider in nvidia_providers(gl):
+        yield {**nvidia, '__NV_PRIME_RENDER_OFFLOAD_PROVIDER': provider}, True
+    yield gl, False
+    for device in mesa_devices():
+        yield {**gl, 'DRI_PRIME': device}, False
 
 
 def raster_environment(environment):
@@ -62,9 +106,8 @@ def select_environment(environment):
         return base
     gl = {**base, 'QT_WIDGETS_RHI': '1', 'QT_WIDGETS_RHI_BACKEND': 'opengl',
           'QT_XCB_GL_INTEGRATION': 'xcb_glx'}
-    # NVIDIA-only systems and PRIME hybrid systems both use GLVND selection.
-    nvidia = {**gl, '__NV_PRIME_RENDER_OFFLOAD': '1', '__GLX_VENDOR_LIBRARY_NAME': 'nvidia'}
-    for candidate, require_nvidia in ((nvidia, True), (gl, False)):
+    # A broken default GPU must not hide a working secondary GPU.
+    for candidate, require_nvidia in hardware_candidates(gl):
         name = renderer(candidate, require_nvidia=require_nvidia)
         if name and qt_works(candidate):
             candidate['AIRLINK_PANEL_RENDERER'] = f'OpenGL compositing — {name}'

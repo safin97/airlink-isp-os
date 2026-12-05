@@ -44,6 +44,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1500));
         expect(tester.binding.hasScheduledFrame, isTrue);
       }
+      reading = {
+        ...reading,
+        'grid_availability': {'state': 'unknown'},
+      };
+      await tester.pumpWidget(view());
+      expect(find.text('Grid up'), findsOneWidget);
+      expect(find.text('Assumed · awaiting reading'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Energy flow:.*Grid to inverter')),
+        findsNothing,
+      );
+      reading = {
+        ...reading,
+        'grid_availability': {'state': 'up'},
+      };
       reading = {...reading, 'charge_w': 0, 'discharge_w': 2200};
       await tester.pumpWidget(view());
       expect(

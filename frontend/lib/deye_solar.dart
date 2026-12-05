@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'deye_sharing.dart';
 import 'deye_energy_overview.dart';
+import 'deye_grid_history.dart';
 
 class DeyeSolar extends StatefulWidget {
   const DeyeSolar({
@@ -166,8 +167,20 @@ class _DeyeSolarState extends State<DeyeSolar> {
         'state': 'unknown',
         'current_outage_seconds': null,
         'current_outage_started_at': null,
+        'current_uptime_seconds': null,
+        'current_uptime_started_at': null,
       },
     };
+  }
+
+  void openGridHistory() {
+    final selected = stationId;
+    if (selected == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          DeyeGridHistoryDialog(api: widget.api, stationId: selected),
+    );
   }
 
   void schedule() {
@@ -662,7 +675,11 @@ class _DeyeSolarState extends State<DeyeSolar> {
             message:
                 error ??
                 '${reading?['freshness'] == 'recent' ? 'Cloud updated' : 'Last cloud reading'}: ${observedTime(context)}',
-            child: DeyeEnergyOverview(reading: reading, compact: true),
+            child: DeyeEnergyOverview(
+              reading: reading,
+              compact: true,
+              onGridHistory: stationId == null ? null : openGridHistory,
+            ),
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -930,7 +947,10 @@ class _DeyeSolarState extends State<DeyeSolar> {
                   ),
                   if (!widget.dashboard) ...[
                     const SizedBox(height: 20),
-                    DeyeEnergyOverview(reading: reading),
+                    DeyeEnergyOverview(
+                      reading: reading,
+                      onGridHistory: stationId == null ? null : openGridHistory,
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       'Live updates without reloading this view. AirLink checks Deye Cloud every 5 seconds; the inverter’s upload timing determines when new readings are available.',

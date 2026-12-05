@@ -1,3 +1,4 @@
+import 'sas4_design.dart';
 import 'app_language.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -209,57 +210,27 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
   Widget rechargeSquare() {
     final allowed = details?['can_recharge'] == true;
     final enabled = canEdit && allowed && !saving;
-    return SizedBox(
-      width: 160,
-      height: 160,
-      child: Card(
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: .4),
-          ),
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FilledButton.icon(
+          onPressed: enabled ? rechargeCard : null,
+          icon: const Icon(Icons.add_card, size: 18),
+          label: const AppText('Recharge card'),
         ),
-        child: InkWell(
-          onTap: enabled ? rechargeCard : null,
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.add_card,
-                  size: 32,
-                  color: enabled
-                      ? Theme.of(context).colorScheme.primary
-                      : Colors.grey,
-                ),
-                const SizedBox(height: 8),
-                const FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: AppText(
-                    'Recharge card',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                AppText(
-                  !canEdit
-                      ? 'Read-only access'
-                      : !allowed
-                      ? 'SAS4 permission required'
-                      : changed
-                      ? 'Your edits stay unsaved'
-                      : 'Choose recharge type',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, height: 1.2),
-                ),
-              ],
-            ),
-          ),
+        AppText(
+          !canEdit
+              ? 'Read-only access'
+              : !allowed
+              ? 'SAS4 permission required'
+              : changed
+              ? 'Your edits stay unsaved'
+              : 'Choose recharge type',
+          style: const TextStyle(fontSize: 12, color: Sas4Style.muted),
         ),
-      ),
+      ],
     );
   }
 
@@ -460,27 +431,31 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
                           : 'Select Edit to change user information.',
                     ),
                     const SizedBox(height: 20),
-                    Form(
-                      key: form,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final width = constraints.maxWidth >= 700
-                              ? (constraints.maxWidth - 20) / 2
-                              : constraints.maxWidth;
-                          return Wrap(
-                            spacing: 20,
-                            runSpacing: 20,
-                            children: [
-                              for (final field in details!['fields'])
-                                SizedBox(
-                                  width: width,
-                                  child: fieldWidget(
-                                    Map<String, dynamic>.from(field),
+                    Sas4Panel(
+                      title: 'User information',
+                      icon: Icons.person_outline,
+                      child: Form(
+                        key: form,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth >= 700
+                                ? (constraints.maxWidth - 20) / 2
+                                : constraints.maxWidth;
+                            return Wrap(
+                              spacing: 20,
+                              runSpacing: 20,
+                              children: [
+                                for (final field in details!['fields'])
+                                  SizedBox(
+                                    width: width,
+                                    child: fieldWidget(
+                                      Map<String, dynamic>.from(field),
+                                    ),
                                   ),
-                                ),
-                            ],
-                          );
-                        },
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ],

@@ -4,12 +4,13 @@ from sqlalchemy import select
 from . import ethernet_history
 from .models import DeviceTelemetrySnapshot
 from .security import aware
+from .vendor_identity import device_name
 from .wireless_clients import HISTORY_KEY, remember_clients
 
 FIELDS = ('cpu_percent', 'memory_percent', 'uptime_seconds', 'ethernet_links',
           'signal_dbm', 'weakest_signal_dbm', 'wireless_clients', 'radio_frequencies_mhz',
           'wireless_ssids', 'firmware_version', 'device_model', 'telemetry_source', 'ppp_active_count',
-          'ethernet_port_counts')
+          'ethernet_port_counts', 'device_name')
 PORT_HISTORY_KEY = '_ethernet_port_history'
 AUTO_PORT_KEY = '_ethernet_auto'
 
@@ -26,7 +27,11 @@ def count_ethernet_ports(ports):
     return counts if sum(counts.values()) else None
 
 
-def automatic_port(ports, observed, previous=None):
+def automatic_port(ports, observed, previous=None, required=None):
+    if required:
+        ports = {name: entry for name, entry in ports.items() if name.lower() == required}
+        if (previous or {}).get('value', {}).get('name', '').lower() != required:
+            previous = None
     available = {port.get('name') for port in observed.get('ethernet_links', [])} & ports.keys()
     if available:
         preferred = (previous or {}).get('value', {}).get('name')
@@ -73,6 +78,12 @@ def readings(values, vendor, previous=None):
     if states and not any(states) and values.get('api_status') != 'connected':
         return {}
     result = {key: values[key] for key in FIELDS if key in values and values[key] is not None}
+    if 'device_name' in result:
+        name = device_name(result['device_name'])
+        if name:
+            result['device_name'] = name
+        else:
+            result.pop('device_name')
     if (isinstance(values.get('interfaces'), dict) and values.get('snmp_up') is not False
             and values.get('ethernet_ports_complete') is not False):
         counts = count_ethernet_ports(values['interfaces'].values())
@@ -148,7 +159,8 @@ def remember(db, device, values, timestamp):
         ports = port_history(fields, observed, timestamp, device.ip_address)
         if ports:
             fields[PORT_HISTORY_KEY] = ports
-        automatic = automatic_port(ports, observed, fields.get(AUTO_PORT_KEY))
+        automatic = automatic_port(ports, observed, fields.get(AUTO_PORT_KEY),
+                                   required='eth0' if vendor == 'ubiquiti_airfiber' else None)
         if automatic:
             fields[AUTO_PORT_KEY] = automatic
         fields.update({key: {'value': value, 'observed_at': aware(timestamp).isoformat(),
@@ -182,7 +194,8 @@ def display(device, metric, snapshot, fresh, vendor):
             current['ethernet_port_counts'] = entry['value']
     observed = readings(metric.values, vendor) if metric and device.last_poll else {}
     ports = port_history(fields, observed, metric.collected_at if metric else None, device.ip_address)
-    automatic = automatic_port(ports, observed, fields.pop(AUTO_PORT_KEY, None))
+    automatic = automatic_port(ports, observed, fields.pop(AUTO_PORT_KEY, None),
+                               required='eth0' if vendor == 'ubiquiti_airfiber' else None)
     fields.pop(PORT_HISTORY_KEY, None)
     # Support existing samples before the first snapshot is collected as well.
     if current:

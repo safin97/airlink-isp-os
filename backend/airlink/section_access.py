@@ -228,6 +228,9 @@ def enforce_request(user, method, path, body=None):
         return require(('isp_card', 'noc'))
     if path == '/api/integrations/sas4/online-count':
         return require(('noc',))
+    if (path == '/api/integrations/sas4/client-exports' or
+            path.startswith('/api/integrations/sas4/client-exports/') and path.endswith('/cancel')) and method == 'POST':
+        return require_any(user, ('isp_card',))  # AirLink export reads only the users returned by this SAS4 connection.
     if path == '/api/integrations/sas4/online-device/login' and method == 'POST':
         return require_any(user, ('isp_card',))  # Credentials in body; this operation only reads.
     if path.startswith(('/api/integrations/sas4/', '/api/payments/')):

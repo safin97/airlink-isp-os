@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--live', action='store_true', help='Use saved SAS4 connections and monitor saved devices')
+parser.add_argument('--no-automations', action='store_true',
+                    help='Disable background payments, messaging, cloud backups and alert dispatch')
 parser.add_argument('--port', type=int, default=18080)
 args = parser.parse_args()
 if not 1024 <= args.port <= 65535:
@@ -59,7 +61,7 @@ download_backups = DownloadService(Path('/tmp/airlink-backup-downloads'), archiv
 from cloud_backups.mega_service import MegaBackupService
 if (ROOT/'.tools/rclone').is_file():
     os.environ.setdefault('AIRLINK_RCLONE_BIN', str(ROOT/'.tools/rclone'))
-mega_backups = MegaBackupService(local_root, archive=local_archive, enabled=args.live,
+mega_backups = MegaBackupService(local_root, archive=local_archive, enabled=args.live and not args.no_automations,
                                 restore_validate=local_restore.validate, restore_apply=local_restore.stage)
 
 def preview_broker(action, payload=None):
@@ -136,10 +138,11 @@ async def preview_lifespan(app):
     pin_payments = None
     api.system_stats_service.start()
     if args.live:
-        pin_payments = asyncio.create_task(api.payments.payment_worker(saved_pin_only=True))
-        mega_backups.start()
-        customer_messages = asyncio.create_task(api.customer_telegram.worker())
-        twilio_whatsapp_messages = asyncio.create_task(api.twilio_whatsapp.worker())
+        if not args.no_automations:
+            pin_payments = asyncio.create_task(api.payments.payment_worker(saved_pin_only=True))
+            mega_backups.start()
+            customer_messages = asyncio.create_task(api.customer_telegram.worker())
+            twilio_whatsapp_messages = asyncio.create_task(api.twilio_whatsapp.worker())
         api.deye_monitor_service.start()
         from monitoring import worker
         worker.cache = api.cache
@@ -155,7 +158,8 @@ async def preview_lifespan(app):
                     metric = db.scalar(select(Metric).where(Metric.device_id == device.id).order_by(Metric.collected_at.desc()).limit(1))
                     alerts.evaluate(db, device, metric)
                 db.commit()
-                alerts.telegram.dispatch(db)
+                if not args.no_automations:
+                    alerts.telegram.dispatch(db)
         async def local_alerts():
             import logging
             while True:
@@ -166,6 +170,8 @@ async def preview_lifespan(app):
                 await asyncio.sleep(15)
         alert_task = asyncio.create_task(local_alerts())
     print('AirLink local mode: ' + ('LIVE — real SAS4 and device monitoring' if args.live else 'DEMO — sample SAS4 data'), flush=True)
+    if args.no_automations:
+        print('Background payments, messaging, cloud backups and alert dispatch: OFF', flush=True)
     try:
         yield
     finally:
