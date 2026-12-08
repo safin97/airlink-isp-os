@@ -21,6 +21,7 @@ from .security import owner, cipher, digest, aware
 router = APIRouter(prefix='/api/client', tags=['Client portal'])
 settings_router = APIRouter(prefix='/api/client-portal', tags=['Client portal settings'])
 COOKIE = 'airlink_client'
+HTTP_COOKIE = 'airlink_client_http'
 UCP_PATH = '/user/api/index.php/api/'
 PHONE_SESSION_PREFIX = 'airlink-phone-session-v1:'
 
@@ -289,7 +290,15 @@ def login_options(request: Request, db=Depends(get_db)):
             'prefill_phone_password': settings.client_phone_password == '123'}
 
 
-def create_session(db, config, customer_id, username, response, token=None, ip=None):
+def session_cookie(request):
+    # A separate name avoids a previously issued Secure cookie blocking HTTP login.
+    # Trust the ASGI scheme, not arbitrary browser-supplied forwarding headers.
+    if settings.client_http_enabled and request.url.scheme == 'http':
+        return HTTP_COOKIE, False
+    return COOKIE, settings.secure_cookies
+
+
+def create_session(db, config, customer_id, username, response, request, token=None, ip=None):
     value = secrets.token_urlsafe(48)
     seconds = 7 * 86400 if token else 1800
     db.execute(delete(ClientPortalSession).where(ClientPortalSession.expires_at <= now()))
@@ -298,7 +307,8 @@ def create_session(db, config, customer_id, username, response, token=None, ip=N
         encrypted_token=cipher().encrypt(token.encode()).decode() if token else None,
         expires_at=now() + timedelta(seconds=seconds)))
     db.commit()
-    response.set_cookie(COOKIE, value, httponly=True, secure=settings.secure_cookies, samesite='strict', path='/api/client', max_age=seconds)
+    cookie_name, secure = session_cookie(request)
+    response.set_cookie(cookie_name, value, httponly=True, secure=secure, samesite='strict', path='/api/client', max_age=seconds)
     return {'authenticated': True}
 
 
@@ -330,7 +340,7 @@ def login(data: CustomerLogin, request: Request, response: Response, db=Depends(
             # This proof is encrypted in the existing session column and never sent to SAS4.
             token = PHONE_SESSION_PREFIX + json.dumps({'phone': data.phone,
                 'password_digest': digest(settings.client_phone_password)})
-            return create_session(db, config, customer_id, username, response, token=token)
+            return create_session(db, config, customer_id, username, response, request, token=token)
         with sas4.httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as remote:
             result = ucp(remote, 'auth/login', body={'username': login_username, 'password': data.password.get_secret_value(),
                 'language': 'en', 'session_id': data.challenge_id, 'captcha_text': data.captcha_text or None})
@@ -350,7 +360,7 @@ def login(data: CustomerLogin, request: Request, response: Response, db=Depends(
         raise HTTPException(401, 'Invalid phone number, username, password or verification code.') from None
     except RedisError:
         raise HTTPException(503, 'Sign-in is temporarily unavailable.') from None
-    return create_session(db, config, customer_id, username, response, token=token)
+    return create_session(db, config, customer_id, username, response, request, token=token)
 
 
 @router.post('/auto-login')
@@ -376,12 +386,13 @@ def auto_login(request: Request, response: Response, db=Depends(get_db)):
         return unavailable('account_unavailable' if exc.status_code == 401 else 'verification_unavailable')
     except (sas4.SAS4Error, sas4.httpx.HTTPError):
         return unavailable('verification_unavailable')
-    return create_session(db, config, *identity, response, ip=ip)
+    return create_session(db, config, *identity, response, request, ip=ip)
 
 
 def current(request: Request, db=Depends(get_db)):
     config, actor = configured(db)
-    session = db.get(ClientPortalSession, digest(request.cookies.get(COOKIE, '')))
+    cookie_name, _ = session_cookie(request)
+    session = db.get(ClientPortalSession, digest(request.cookies.get(cookie_name, '')))
     if (not session or session.owner_id != config.owner_id or session.config_version != config.version
             or aware(session.expires_at) <= now()):
         raise HTTPException(401, 'Please sign in to your client account.')
@@ -424,9 +435,10 @@ def current(request: Request, db=Depends(get_db)):
 @router.post('/logout')
 def logout(request: Request, response: Response, db=Depends(get_db)):
     request_guard(request)
-    db.execute(delete(ClientPortalSession).where(ClientPortalSession.digest == digest(request.cookies.get(COOKIE, ''))))
+    cookie_name, secure = session_cookie(request)
+    db.execute(delete(ClientPortalSession).where(ClientPortalSession.digest == digest(request.cookies.get(cookie_name, ''))))
     db.commit()
-    response.delete_cookie(COOKIE, path='/api/client')
+    response.delete_cookie(cookie_name, path='/api/client', secure=secure, httponly=True, samesite='strict')
     return {'ok': True}
 
 
@@ -572,3 +584,15 @@ def payment_status(order_id: str, context=Depends(current), db=Depends(get_db)):
     if not row or row.user_id != context[1].id or row.sas4_user_id != context[2].customer_id:
         raise HTTPException(404, 'Payment not found')
     return payments.public_order(row)
+
+
+@router.post('/payments/{order_id}/retry')
+def retry_payment(order_id: str, request: Request, context=Depends(current), db=Depends(get_db)):
+    write_access(request, context)
+    row = db.scalar(select(RechargePayment).where(
+        RechargePayment.id == order_id,
+        RechargePayment.user_id == context[1].id,
+        RechargePayment.sas4_user_id == context[2].customer_id).with_for_update())
+    if not row or row.provider != 'fib':
+        raise HTTPException(404, 'Payment not found')
+    return payments.prepare_payment_retry(db, row)

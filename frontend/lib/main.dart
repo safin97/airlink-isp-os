@@ -770,10 +770,28 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     });
   }
 
-  Widget navigation() => SizedBox(
+  bool get ispWorkspace => pages[page] == 'ISP Card';
+  String get ispPageTitle => ispReports
+      ? 'Reports'
+      : ispCardSystem
+      ? 'Card System'
+      : ispDashboard
+      ? 'Dashboard'
+      : ispOnline
+      ? 'Online users'
+      : 'Users list';
+
+  Widget navigation() => Theme(
+    data: ispWorkspace ? Sas4Style.navigationTheme() : Theme.of(context),
+    child: navigationBody(),
+  );
+
+  Widget navigationBody() => SizedBox(
     width: 244,
     child: Material(
-      color: themeColor(0xff091a30, 0xffe8eef8),
+      color: ispWorkspace
+          ? Sas4Style.header
+          : themeColor(0xff091a30, 0xffe8eef8),
       child: SafeArea(
         child: Column(
           children: [
@@ -781,13 +799,39 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
               padding: EdgeInsets.fromLTRB(24, 24, 24, 20),
               child: Column(
                 children: [
-                  AirLinkLogo(),
+                  if (ispWorkspace)
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.wifi_rounded,
+                          color: Color(0xff2091ff),
+                          size: 34,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              'AirLink',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    AirLinkLogo(),
                   SizedBox(height: 12),
                   AppText(
-                    'ISP OPERATING SYSTEM',
+                    ispWorkspace ? 'ISP MANAGEMENT' : 'ISP OPERATING SYSTEM',
                     style: TextStyle(
                       fontSize: 9,
-                      color: muted,
+                      color: ispWorkspace ? Sas4Style.sidebarText : muted,
                       letterSpacing: 1.7,
                     ),
                   ),
@@ -811,10 +855,16 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                               ListTile(
                                 dense: true,
                                 selected: i == page,
-                                selectedTileColor: blue.withValues(alpha: .15),
-                                selectedColor: blue,
+                                selectedTileColor: ispWorkspace
+                                    ? const Color(0xff1c3e73)
+                                    : blue.withValues(alpha: .15),
+                                selectedColor: ispWorkspace
+                                    ? Colors.white
+                                    : blue,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(
+                                    ispWorkspace ? 8 : 10,
+                                  ),
                                 ),
                                 leading: Icon(icons[i], size: 22),
                                 title: AppText(pages[i]),
@@ -837,10 +887,12 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   child: ListTile(
                                     dense: true,
                                     selected: settingsPage == entry.key,
-                                    selectedColor: blue,
-                                    selectedTileColor: blue.withValues(
-                                      alpha: .15,
-                                    ),
+                                    selectedColor: ispWorkspace
+                                        ? Colors.white
+                                        : blue,
+                                    selectedTileColor: ispWorkspace
+                                        ? const Color(0xff1c3e73)
+                                        : blue.withValues(alpha: .15),
                                     leading: Icon(entry.value, size: 18),
                                     title: AppText(entry.key),
                                     onTap: () {
@@ -861,12 +913,16 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   child: ListTile(
                                     dense: true,
                                     selected: accountPage == entry.key,
-                                    selectedColor: blue,
-                                    selectedTileColor: blue.withValues(
-                                      alpha: .15,
-                                    ),
+                                    selectedColor: ispWorkspace
+                                        ? Colors.white
+                                        : blue,
+                                    selectedTileColor: ispWorkspace
+                                        ? const Color(0xff1c3e73)
+                                        : blue.withValues(alpha: .15),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(
+                                        ispWorkspace ? 8 : 10,
+                                      ),
                                     ),
                                     leading: Icon(entry.value, size: 18),
                                     title: AppText(entry.key),
@@ -903,12 +959,16 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                         !ispReports &&
                                         !ispCardSystem &&
                                         ispDashboard == dashboard,
-                                    selectedColor: blue,
-                                    selectedTileColor: blue.withValues(
-                                      alpha: .15,
-                                    ),
+                                    selectedColor: ispWorkspace
+                                        ? Colors.white
+                                        : blue,
+                                    selectedTileColor: ispWorkspace
+                                        ? const Color(0xff1c3e73)
+                                        : blue.withValues(alpha: .15),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(
+                                        ispWorkspace ? 8 : 10,
+                                      ),
                                     ),
                                     leading: Icon(
                                       dashboard
@@ -948,12 +1008,16 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                       horizontal: 12,
                                     ),
                                     selected: ispOnline == online,
-                                    selectedColor: blue,
-                                    selectedTileColor: blue.withValues(
-                                      alpha: .15,
-                                    ),
+                                    selectedColor: ispWorkspace
+                                        ? Colors.white
+                                        : blue,
+                                    selectedTileColor: ispWorkspace
+                                        ? const Color(0xff1c3e73)
+                                        : blue.withValues(alpha: .15),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(
+                                        ispWorkspace ? 8 : 10,
+                                      ),
                                     ),
                                     leading: Icon(
                                       online ? Icons.wifi : Icons.list_alt,
@@ -983,10 +1047,12 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   key: const ValueKey('isp-card-system'),
                                   dense: true,
                                   selected: ispCardSystem,
-                                  selectedColor: blue,
-                                  selectedTileColor: blue.withValues(
-                                    alpha: .15,
-                                  ),
+                                  selectedColor: ispWorkspace
+                                      ? Colors.white
+                                      : blue,
+                                  selectedTileColor: ispWorkspace
+                                      ? const Color(0xff1c3e73)
+                                      : blue.withValues(alpha: .15),
                                   leading: const Icon(
                                     Icons.credit_card_outlined,
                                     size: 18,
@@ -1013,10 +1079,12 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   key: const ValueKey('isp-card-reports'),
                                   dense: true,
                                   selected: ispReports,
-                                  selectedColor: blue,
-                                  selectedTileColor: blue.withValues(
-                                    alpha: .15,
-                                  ),
+                                  selectedColor: ispWorkspace
+                                      ? Colors.white
+                                      : blue,
+                                  selectedTileColor: ispWorkspace
+                                      ? const Color(0xff1c3e73)
+                                      : blue.withValues(alpha: .15),
                                   leading: const Icon(
                                     Icons.receipt_long_outlined,
                                     size: 18,
@@ -1038,11 +1106,20 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                       ),
               ),
             ),
-            Divider(color: themeColor(0xff20334e, 0xffd6dfeb)),
+            Divider(
+              color: ispWorkspace
+                  ? Sas4Style.sidebarDivider
+                  : themeColor(0xff20334e, 0xffd6dfeb),
+            ),
             ListTile(
               leading: const CircleAvatar(child: Icon(Icons.person_outline)),
               title: Text(api.user!['username']),
-              subtitle: Text(role, style: TextStyle(color: muted)),
+              subtitle: Text(
+                role,
+                style: TextStyle(
+                  color: ispWorkspace ? Sas4Style.sidebarText : muted,
+                ),
+              ),
               trailing: IconButton(
                 tooltip: 'Sign out',
                 icon: const Icon(Icons.logout, size: 20),
@@ -1060,113 +1137,133 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 1050;
       final mapFull = pages[page] == 'Network Map' && mapExpanded;
-      return Scaffold(
-        drawer: nocExpanded || (wide && !mapFull)
-            ? null
-            : Drawer(child: navigation()),
-        body: Row(
-          children: [
-            if (wide && !nocExpanded && !mapFull) navigation(),
-            Expanded(
-              child: Column(
-                children: [
-                  if (!nocExpanded)
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: wide ? 24 : 12,
-                        vertical: 18,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: themeColor(0xff20334e, 0xffd6dfeb),
+      return Theme(
+        data: ispWorkspace ? Sas4Style.theme() : Theme.of(context),
+        child: Scaffold(
+          drawer: nocExpanded || (wide && !mapFull)
+              ? null
+              : Drawer(child: navigation()),
+          body: Row(
+            children: [
+              if (wide && !nocExpanded && !mapFull) navigation(),
+              Expanded(
+                child: Column(
+                  children: [
+                    if (!nocExpanded)
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: wide ? 24 : 12,
+                          vertical: ispWorkspace ? 10 : 18,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ispWorkspace ? Colors.white : null,
+                          border: Border(
+                            bottom: BorderSide(
+                              color: ispWorkspace
+                                  ? Sas4Style.border
+                                  : themeColor(0xff20334e, 0xffd6dfeb),
+                            ),
                           ),
                         ),
-                      ),
-                      child: Row(
-                        textDirection: TextDirection.ltr,
-                        children: [
-                          if (!wide || mapFull)
-                            Builder(
-                              builder: (context) => IconButton(
-                                icon: const Icon(Icons.menu),
-                                onPressed: () =>
-                                    Scaffold.of(context).openDrawer(),
+                        child: Row(
+                          textDirection: TextDirection.ltr,
+                          children: [
+                            if (!wide || mapFull)
+                              Builder(
+                                builder: (context) => IconButton(
+                                  icon: const Icon(Icons.menu),
+                                  onPressed: () =>
+                                      Scaffold.of(context).openDrawer(),
+                                ),
+                              ),
+                            if (constraints.maxWidth >= 600 &&
+                                (!wide || nocExpanded || mapFull)) ...[
+                              const AirLinkLogo(width: 40, stacked: true),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  AppText(
+                                    ispWorkspace
+                                        ? 'ISP Card / ${tr(ispPageTitle)}'
+                                        : pages[page],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: ispWorkspace
+                                          ? Sas4Style.ink
+                                          : null,
+                                      fontSize: ispWorkspace ? 14 : 25,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    observed == null
+                                        ? 'Connecting to your network'
+                                        : '${tr('Updated')} ${TimeOfDay.fromDateTime(observed!).format(context)} • ${tr(liveConnected ? 'Live' : 'Reconnecting…')}',
+                                    style: TextStyle(
+                                      color: ispWorkspace
+                                          ? Sas4Style.muted
+                                          : muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  if (constraints.maxWidth < 750)
+                                    const DashboardClock(compact: true),
+                                ],
                               ),
                             ),
-                          if (constraints.maxWidth >= 600 &&
-                              (!wide || nocExpanded || mapFull)) ...[
-                            const AirLinkLogo(width: 40, stacked: true),
-                            const SizedBox(width: 12),
+                            if (constraints.maxWidth >= 750) ...[
+                              const DashboardClock(),
+                              const SizedBox(width: 16),
+                            ],
+                            if (!ispWorkspace) const ThemeToggle(),
+                            const LanguageSelector(),
                           ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                AppText(
-                                  pages[page],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 25,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  observed == null
-                                      ? 'Connecting to your network'
-                                      : '${tr('Updated')} ${TimeOfDay.fromDateTime(observed!).format(context)} • ${tr(liveConnected ? 'Live' : 'Reconnecting…')}',
-                                  style: TextStyle(color: muted, fontSize: 12),
-                                ),
-                                if (constraints.maxWidth < 750)
-                                  const DashboardClock(compact: true),
-                              ],
-                            ),
-                          ),
-                          if (constraints.maxWidth >= 750) ...[
-                            const DashboardClock(),
-                            const SizedBox(width: 16),
-                          ],
-                          const ThemeToggle(),
-                          const LanguageSelector(),
-                        ],
+                        ),
                       ),
-                    ),
-                  if (error != null)
-                    Container(
-                      width: double.infinity,
-                      color: red.withValues(alpha: .15),
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        'Refresh failed — previous data may be stale. $error',
-                        style: TextStyle(color: red),
+                    if (error != null)
+                      Container(
+                        width: double.infinity,
+                        color: red.withValues(alpha: .15),
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          'Refresh failed — previous data may be stale. $error',
+                          style: TextStyle(color: red),
+                        ),
                       ),
-                    ),
-                  if (loading) const LinearProgressIndicator(minHeight: 2),
-                  Expanded(
-                    child: pages[page] == 'Network Map' && canPage(page)
-                        ? networkMap()
-                        // TTLock owns its scroll view and needs the bounded
-                        // height from Expanded, not an outer scroll view.
-                        : pages[page] == 'TTLock' && canPage(page)
-                        ? content()
-                        : pages[page] == 'ISP Card' && canPage(page)
-                        ? ColoredBox(
-                            color: Sas4Style.canvas,
-                            child: SingleChildScrollView(
-                              padding: EdgeInsets.all(wide ? 20 : 12),
+                    if (loading) const LinearProgressIndicator(minHeight: 2),
+                    Expanded(
+                      child: pages[page] == 'Network Map' && canPage(page)
+                          ? networkMap()
+                          // TTLock owns its scroll view and needs the bounded
+                          // height from Expanded, not an outer scroll view.
+                          : pages[page] == 'TTLock' && canPage(page)
+                          ? content()
+                          : pages[page] == 'ISP Card' && canPage(page)
+                          ? ColoredBox(
+                              color: Sas4Style.canvas,
+                              child: SingleChildScrollView(
+                                padding: EdgeInsets.all(wide ? 20 : 12),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [content()],
+                                ),
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              padding: EdgeInsets.all(wide ? 28 : 16),
                               child: content(),
                             ),
-                          )
-                        : SingleChildScrollView(
-                            padding: EdgeInsets.all(wide ? 28 : 16),
-                            child: content(),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     },
@@ -3201,11 +3298,24 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
         ? CardSystem(key: ValueKey('cards-$accountRevision'), api: api)
         : ispReports
         ? Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
-        : Sas4Clients(
-            key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
-            api: api,
-            showDashboard: ispDashboard,
-            showOnline: ispOnline,
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!ispDashboard) ...[
+                Sas4Tabs(
+                  labels: const ['Users list', 'Online users'],
+                  selected: ispOnline ? 1 : 0,
+                  onSelected: (index) => setState(() => ispOnline = index == 1),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Sas4Clients(
+                key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
+                api: api,
+                showDashboard: ispDashboard,
+                showOnline: ispOnline,
+              ),
+            ],
           ),
   );
 

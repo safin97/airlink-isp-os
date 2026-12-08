@@ -22,10 +22,12 @@ def expired_checkout(client, owner, monkeypatch):
 
 
 @pytest.mark.parametrize('cancel_fails,bank_state', [(False, 'declined'), (False, 'pending'), (True, 'pending'), (True, 'expired')])
-def test_expiry_releases_card_only_after_bank_confirmation(client, owner, monkeypatch, cancel_fails, bank_state):
+def test_expiry_cancels_first_and_releases_without_status_poll_on_success(client, owner, monkeypatch, cancel_fails, bank_state):
     body, path = expired_checkout(client, owner, monkeypatch)
-    states = iter(['pending', bank_state])
-    monkeypatch.setattr(payments, 'verify_provider_payment', lambda row: next(states))
+    def verify(row):
+        assert cancel_fails, 'A successful cancellation must not wait for another bank status'
+        return bank_state
+    monkeypatch.setattr(payments, 'verify_provider_payment', verify)
     cancels = []
     def cancel(row):
         cancels.append(row.id)
@@ -36,7 +38,7 @@ def test_expiry_releases_card_only_after_bank_confirmation(client, owner, monkey
     payments.process_pending(saved_pin_only=True)
     assert cancels == [body['transaction_id']]
     final = client.get(path, headers=owner).json()
-    confirmed = bank_state in ('declined', 'expired')
+    confirmed = not cancel_fails or bank_state in ('declined', 'expired')
     assert final['status'] == ('expired' if confirmed else 'pending')
     assert client.post(path + '/pin', headers=owner).status_code == 409
     assert client.get('/api/card-system?available=true', headers=owner).json()['total'] == int(confirmed)
@@ -50,8 +52,7 @@ def test_expiry_releases_card_only_after_bank_confirmation(client, owner, monkey
 
 def test_timely_payment_confirmed_after_deadline_is_not_lost(client, owner, monkeypatch):
     body, path = expired_checkout(client, owner, monkeypatch)
-    states = iter(['pending', 'paid'])
-    monkeypatch.setattr(payments, 'verify_provider_payment', lambda row: next(states))
+    monkeypatch.setattr(payments, 'verify_provider_payment', lambda row: 'paid')
     def cancellation_race(row):
         raise payments.PaymentError('Payment already completed')
     monkeypatch.setattr(payments, 'cancel_fib_payment', cancellation_race)
@@ -78,7 +79,9 @@ def test_bank_paid_timestamp_must_be_inside_window_after_deadline(paid_offset, e
 def test_late_or_unverifiable_payment_keeps_pin_locked(client, owner, monkeypatch):
     body, path = expired_checkout(client, owner, monkeypatch)
     monkeypatch.setattr(payments, 'verify_provider_payment', lambda row: 'paid_review')
-    monkeypatch.setattr(payments, 'cancel_fib_payment', lambda row: pytest.fail('Do not cancel received funds'))
+    def cancel(row):
+        raise payments.PaymentError('FIB rejected cancellation of a paid payment')
+    monkeypatch.setattr(payments, 'cancel_fib_payment', cancel)
     payments.process_pending(saved_pin_only=True)
     assert client.get(path, headers=owner).json()['status'] == 'paid_review'
     assert client.post(path + '/pin', headers=owner).status_code == 409
@@ -103,6 +106,16 @@ def test_cancellation_uses_authenticated_bank_endpoint():
         return httpx.Response(204)
     payments.cancel_fib_payment(order(), httpx.MockTransport(handler))
     assert paths[-1] == '/protected/v1/payments/provider-123/cancel'
+
+
+@pytest.mark.parametrize('status', [200, 202, 400, 409, 500])
+def test_only_documented_204_counts_as_confirmed_cancellation(status):
+    def handler(request):
+        if request.url.path.endswith('/token'):
+            return httpx.Response(200, json={'access_token': 'token'})
+        return httpx.Response(status)
+    with pytest.raises(payments.PaymentError, match='cancellation was not confirmed'):
+        payments.cancel_fib_payment(order(), httpx.MockTransport(handler))
 
 
 def test_deadline_uses_earlier_bank_expiry():

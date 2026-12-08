@@ -172,7 +172,8 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     if (!mounted) return;
     setState(() {
       account = Map<String, dynamic>.from(result);
-      final pending = (result['payments'] as List? ?? [])
+      final history = result['payments'] as List? ?? [];
+      final pending = history
           .where(
             (row) => [
               'creating',
@@ -187,6 +188,11 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       if (pending != null) {
         order = Map<String, dynamic>.from(pending);
         fib = true;
+      } else if (order != null) {
+        final latest = history
+            .where((row) => row['id'] == order!['id'])
+            .firstOrNull;
+        if (latest != null) order = Map<String, dynamic>.from(latest);
       }
     });
     watchPayment();
@@ -385,11 +391,20 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   }
 
   Future<void> checkPayment() async {
-    if (polling || order == null) return;
+    if (busy || polling || order == null) return;
+    final paymentId = order!['id'];
+    final deadline = DateTime.tryParse(order!['expires_at'] ?? '');
+    final cancelExpired =
+        order!['status'] == 'pending' &&
+        deadline != null &&
+        !deadline.isAfter(DateTime.now());
     polling = true;
     try {
-      final result = await request('/payments/${order!['id']}');
-      if (!mounted) return;
+      final response = cancelExpired
+          ? await request('/payments/$paymentId/retry', method: 'POST')
+          : await request('/payments/$paymentId');
+      final result = cancelExpired ? response['payment'] : response;
+      if (!mounted || order?['id'] != paymentId) return;
       setState(() {
         order = Map<String, dynamic>.from(result);
         if (order!['status'] == 'completed') {
@@ -406,6 +421,50 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       if (mounted) setState(() => error = clientErrorMessage(e));
     } finally {
       polling = false;
+    }
+  }
+
+  Future<void> rechargeAgain() async {
+    if (busy || polling || order == null) return;
+    timer?.cancel();
+    setState(() {
+      busy = true;
+      error = null;
+      message = null;
+    });
+    try {
+      if (!['completed', 'sandbox_paid'].contains(order!['status'])) {
+        final result = await request(
+          '/payments/${order!['id']}/retry',
+          method: 'POST',
+        );
+        if (!mounted) return;
+        setState(() {
+          order = Map<String, dynamic>.from(result['payment']);
+          if (order!['status'] == 'completed') {
+            selectedPackage = null;
+            card = null;
+          }
+        });
+        if (result['can_retry'] != true) {
+          if (order!['status'] == 'completed') await loadAccount();
+          return;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        order = null;
+        card = null;
+      });
+      // Fetch a new transaction ID and recheck unused PIN stock before payment.
+      await loadQuote();
+    } catch (e) {
+      if (mounted) setState(() => error = clientErrorMessage(e));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        watchPayment();
+      }
     }
   }
 
@@ -462,7 +521,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             'This payment needs your provider’s review. Do not pay again.',
           _ =>
             expired
-                ? 'Payment window ended. Waiting for bank confirmation.'
+                ? 'Payment window ended. Cancelling payment…'
                 : 'Complete your payment with FIB Bank.',
         }),
         if (order!['environment'] == 'sandbox')
@@ -500,26 +559,19 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         if ([
-          'completed',
-          'sandbox_paid',
-          'expired',
-          'declined',
-          'creation_failed',
-        ].contains(status))
+              'completed',
+              'sandbox_paid',
+              'expired',
+              'declined',
+              'creation_failed',
+            ].contains(status) ||
+            (status == 'pending' && expired))
           TextButton(
-            onPressed: busy
-                ? null
-                : () {
-                    setState(() {
-                      order = null;
-                      card = null;
-                    });
-                    loadQuote();
-                  },
-            child: const AppText('Review recharge options'),
+            onPressed: busy ? null : rechargeAgain,
+            child: AppText(busy ? 'Checking payment…' : 'Recharge again'),
           ),
         TextButton(
-          onPressed: checkPayment,
+          onPressed: busy ? null : checkPayment,
           child: const AppText('Refresh payment status'),
         ),
       ],
@@ -816,7 +868,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                                       )
                                     : null,
                                 helperMaxLines: 2,
-                                border: const OutlineInputBorder(),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
                               ),
                               textInputAction: fixedPhonePassword
                                   ? TextInputAction.done
@@ -839,7 +893,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                                     : const [AutofillHints.password],
                                 decoration: InputDecoration(
                                   labelText: tr('Password'),
-                                  border: const OutlineInputBorder(),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                 ),
                                 onSubmitted: (_) => signIn(),
                               ),
@@ -988,7 +1044,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                             autocorrect: false,
                             decoration: InputDecoration(
                               labelText: tr('Card PIN'),
-                              border: const OutlineInputBorder(),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
                             ),
                           ),
                         if (fib && card != null) ...[
@@ -1118,7 +1176,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             autocorrect: false,
             decoration: InputDecoration(
               labelText: tr('Card PIN'),
-              border: const OutlineInputBorder(),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
             ),
           ),
         if (fib && card != null) ...[
@@ -1182,7 +1242,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     });
     try {
       await loadAccount();
-      if (selectedTab == 2) await loadCatalog();
+      if (selectedTab == 1) await loadCatalog();
     } catch (e) {
       if (mounted) setState(() => error = clientErrorMessage(e));
     } finally {
@@ -1192,90 +1252,8 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
 
   void selectClientTab(int index) {
     setState(() => selectedTab = index);
-    if (index == 2) loadCatalog();
+    if (index == 1) loadCatalog();
   }
-
-  Widget pageBody(String storageKey, List<Widget> children) => SafeArea(
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
-        child: ListView(
-          key: PageStorageKey(storageKey),
-          padding: const EdgeInsets.all(20),
-          children: children,
-        ),
-      ),
-    ),
-  );
-
-  Widget profilePage(BuildContext context) => pageBody('client-profile', [
-    Card.outlined(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CircleAvatar(
-              radius: 32,
-              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-              child: const Icon(Icons.person_outline, size: 36),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              account!['username'],
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 24),
-            for (final field in [
-              ('Username', account!['username']),
-              ('First name', account!['first_name']),
-              ('Last name', account!['last_name']),
-              ('Phone number', account!['phone']),
-              ('Service profile', account!['profile']),
-              (
-                'Recharge cost',
-                '${detail(account!['recharge_cost'])} ${account!['currency'] ?? ''}'
-                    .trim(),
-              ),
-              ('Expiry', account!['expiration']),
-            ])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tr(field.$1),
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    SelectableText(
-                      detail(field.$2),
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                  ],
-                ),
-              ),
-            const AppText(
-              'To update your details, contact your internet provider.',
-            ),
-            const SizedBox(height: 20),
-            if (error != null)
-              Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            OutlinedButton.icon(
-              onPressed: busy ? null : signOut,
-              icon: const Icon(Icons.logout),
-              label: AppText(busy ? 'Please wait…' : 'Sign out'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  ]);
 
   Widget aboutPage(BuildContext context) => const ClientSupport();
 
@@ -1284,17 +1262,16 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       ? Scaffold(body: homePage())
       : ClientDashboard(
           key: dashboardKey,
-          api: api,
           account: account!,
           selectedTab: selectedTab,
           busy: busy,
           error: error,
           message: message,
           onRefresh: refreshDashboard,
+          onSignOut: signOut,
           onTab: selectClientTab,
           recharge: rechargePanel,
           packages: (context) => availableCards(context),
-          profile: profilePage,
           support: aboutPage,
         );
 }

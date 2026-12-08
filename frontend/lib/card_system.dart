@@ -23,27 +23,26 @@ class _CardSystemState extends State<CardSystem> with LanguageRebuild {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppText(
+        const AppText(
           'Card System',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            color: Sas4Style.ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const AppText(
+          'Manage recharge cards and payment inventory.',
+          style: TextStyle(fontSize: 14, color: Sas4Style.muted),
+        ),
+        const SizedBox(height: 22),
+        Sas4Tabs(
+          labels: const ['SAS4 Radius', 'Saved FIB PINs'],
+          selected: saved ? 1 : 0,
+          onSelected: (index) => setState(() => saved = index == 1),
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          children: [
-            ChoiceChip(
-              label: const AppText('SAS4 Radius'),
-              selected: !saved,
-              onSelected: (_) => setState(() => saved = false),
-            ),
-            ChoiceChip(
-              label: const AppText('Saved FIB PINs'),
-              selected: saved,
-              onSelected: (_) => setState(() => saved = true),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
         if (saved)
           SavedCardInventory(api: widget.api)
         else

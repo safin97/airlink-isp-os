@@ -33,7 +33,7 @@ def nvidia_providers(environment):
 
 
 def mesa_devices():
-    """Use PCI addresses rather than unstable GPU enumeration indexes."""
+    """Prefer Intel fallback, using stable PCI addresses for each Mesa GPU."""
     devices = []
     for path in sorted(PCI_ROOT.glob('*')):
         if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', path.name):
@@ -41,13 +41,15 @@ def mesa_devices():
         try:
             if int((path / 'class').read_text().strip(), 16) >> 16 != 0x03:
                 continue
-            if not (path / 'driver').is_symlink() or (path / 'driver').resolve().name not in {
+            driver = (path / 'driver').resolve().name
+            if not (path / 'driver').is_symlink() or driver not in {
                     'amdgpu', 'radeon', 'i915', 'xe', 'nouveau'}:
                 continue
         except (OSError, ValueError):
             continue
-        devices.append('pci-' + path.name.replace(':', '_').replace('.', '_'))
-    return devices[:8]
+        devices.append((0 if driver in {'i915', 'xe'} else 1,
+                        'pci-' + path.name.replace(':', '_').replace('.', '_')))
+    return [device for _, device in sorted(devices)[:8]]
 
 
 def hardware_candidates(gl):
@@ -55,9 +57,9 @@ def hardware_candidates(gl):
     yield nvidia, True
     for provider in nvidia_providers(gl):
         yield {**nvidia, '__NV_PRIME_RENDER_OFFLOAD_PROVIDER': provider}, True
-    yield gl, False
     for device in mesa_devices():
         yield {**gl, 'DRI_PRIME': device}, False
+    yield gl, False
 
 
 def raster_environment(environment):
@@ -100,24 +102,39 @@ def qt_works(environment):
         return False
 
 
-def select_environment(environment):
+def rendering_environments(environment, stopped=lambda: False):
+    """Yield working GPUs in priority order, ending with CPU rendering.
+
+    Probe lazily so a healthy panel does not probe unused fallback devices.
+    Do not relaunch a crashed renderer through a different offload alias.
+    """
     base = raster_environment(environment)
     if not base.get('DISPLAY') or base.get('QT_QPA_PLATFORM', 'xcb') != 'xcb':
-        return base
+        yield base
+        return
     gl = {**base, 'QT_WIDGETS_RHI': '1', 'QT_WIDGETS_RHI_BACKEND': 'opengl',
           'QT_XCB_GL_INTEGRATION': 'xcb_glx'}
-    # A broken default GPU must not hide a working secondary GPU.
+    used = set()
     for candidate, require_nvidia in hardware_candidates(gl):
+        if stopped():
+            return
         name = renderer(candidate, require_nvidia=require_nvidia)
-        if name and qt_works(candidate):
+        if stopped():
+            return
+        if name and name not in used and qt_works(candidate):
+            used.add(name)
             candidate['AIRLINK_PANEL_RENDERER'] = f'OpenGL compositing — {name}'
-            return candidate
-    return base
+            yield candidate
+    if not stopped():
+        yield base
+
+
+def select_environment(environment):
+    return next(rendering_environments(environment))
 
 
 def run_panel(environment):
-    """One raster retry on a graphics crash; intentional service stops stay stopped."""
-    selected = select_environment(environment)
+    """After a crash try the next GPU, then CPU; never retry intentional stops."""
     child = None
     stopping = False
 
@@ -129,7 +146,8 @@ def run_panel(environment):
 
     previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
-        for settings in (selected, raster_environment(environment)):
+        code = 0
+        for settings in rendering_environments(environment, stopped=lambda: stopping):
             if stopping:
                 return 0
             print('AirLink local graphics: ' + settings['AIRLINK_PANEL_RENDERER'], flush=True)
@@ -139,7 +157,7 @@ def run_panel(environment):
             code = child.wait()
             if stopping or code == 0 or settings['QT_WIDGETS_RHI'] == '0':
                 return code
-            print('AirLink local graphics: restarting panel with standard rendering.', flush=True)
+            print('AirLink local graphics: renderer failed; trying the next fallback.', flush=True)
         return code
     finally:
         for sig, handler in previous.items():

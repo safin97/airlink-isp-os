@@ -75,9 +75,15 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: ClientPortal(api: api)));
       await tester.pumpAndSettle();
       expect(find.text('Active'), findsOneWidget);
-      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.text('Usage'), findsNothing);
       expect(find.byType(ClientSpeedGauge), findsNothing);
       expect(find.text('Internet speed'), findsNothing);
+      expect(find.text('Your subscription'), findsOneWidget);
+      expect(find.text('Recharge your service'), findsOneWidget);
+      expect(find.text('SpeedTest'), findsNothing);
+      expect(find.text('Our Cards'), findsNothing);
+      expect(find.text('AirLink • Customer self-service'), findsNothing);
       expired = true;
       await tester.tap(find.byTooltip('Refresh account'));
       await tester.pumpAndSettle();
@@ -96,7 +102,7 @@ void main() {
       expect(find.text('No recent payment updates.'), findsOneWidget);
       Navigator.of(tester.element(find.text('Account notifications'))).pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(NavigationDestination).at(3));
+      await tester.tap(find.byType(NavigationDestination).at(2));
       await tester.pumpAndSettle();
       expect(find.text('NOC Center'), findsOneWidget);
       expect(find.text('07501033002'), findsOneWidget);

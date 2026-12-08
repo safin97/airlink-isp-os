@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
 import 'package:airlink_isp_os/card_system.dart';
+import 'package:airlink_isp_os/sas4_design.dart';
 
 void main() {
   testWidgets('Card System reads Radius, confirms changes and protects PINs', (
@@ -117,7 +118,7 @@ void main() {
       'series': 'SERIES-1',
       'action': 'suspend',
     });
-    expect(find.text('Yes'), findsOneWidget);
+    expect(find.widgetWithText(Sas4StatusBadge, 'Suspended'), findsOneWidget);
     await tester.tap(find.text('SERIES-1'));
     await tester.pumpAndSettle();
     expect(find.text('CARD-1'), findsOneWidget);

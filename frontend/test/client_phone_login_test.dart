@@ -111,7 +111,7 @@ void main() {
             'captcha_text': '',
           });
           if (accepted) {
-            expect(find.byType(NavigationDestination), findsNWidgets(5));
+            expect(find.byType(NavigationDestination), findsNWidgets(3));
             expect(find.textContaining('verified-subscriber'), findsWidgets);
           } else {
             expect(find.byType(NavigationDestination), findsNothing);

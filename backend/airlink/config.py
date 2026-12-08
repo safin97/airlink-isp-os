@@ -10,6 +10,7 @@ class Settings:
     encryption_key: str = os.getenv("AIRLINK_ENCRYPTION_KEY", "")
     bootstrap_token: str = os.getenv("AIRLINK_BOOTSTRAP_TOKEN", "")
     secure_cookies: bool = os.getenv("AIRLINK_SECURE_COOKIES", "true") == "true"
+    client_http_enabled: bool = os.getenv("AIRLINK_CLIENT_HTTP_ENABLED", "false") == "true"
     testing: bool = os.getenv("AIRLINK_TESTING", "false") == "true"
     broker_socket: str = os.getenv("AIRLINK_BROKER_SOCKET", "/run/airlink/control.sock")
     access_seconds: int = 900

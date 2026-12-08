@@ -170,7 +170,8 @@ def test_price_change_cannot_create_payment(client, owner, monkeypatch):
     assert response.status_code == 409 and not creates
 
 
-@pytest.mark.parametrize('environment,host', [('sandbox', 'personal.stage.first-iraqi-bank.co'), ('production', 'personal.first-iraqi-bank.co')])
+@pytest.mark.parametrize('environment,host', [('sandbox', 'personal.stage.first-iraqi-bank.co'),
+    ('production', 'personal.first-iraqi-bank.co'), ('production', 'p-prod.fib.iq')])
 def test_fib_keeps_customer_payment_links(environment, host):
     link = f'https://{host}/?link=payment-code'
     def handler(request):
@@ -196,3 +197,15 @@ def test_fib_accepts_current_staging_app_hosts_only_in_sandbox(kind, prefix):
     assert payments.fib_app_links({kind + 'AppLink': link}, 'sandbox') == {kind: link}
     assert payments.fib_app_links({kind + 'AppLink': link}, 'production') == {}
     assert payments.fib_app_links({kind + 'AppLink': link.replace('.fib.iq/', '.fib.iq.attacker.example/')}, 'sandbox') == {}
+
+
+@pytest.mark.parametrize('kind,prefix', [('personal', 'p'), ('business', 'b'), ('corporate', 'c')])
+def test_fib_production_app_hosts_are_preserved_and_isolated(kind, prefix):
+    link = f'https://{prefix}-prod.fib.iq/onlinePayment?identifier=test-code'
+    assert payments.fib_app_links({kind + 'AppLink': link}, 'production') == {kind: link}
+    assert payments.fib_app_links({kind + 'AppLink': link}, 'sandbox') == {}
+    for invalid in (link.replace('https:', 'http:'),
+                    link.replace('.fib.iq/', '.fib.iq.attacker.example/'),
+                    link.replace('https://', 'https://user:secret@'),
+                    link.replace('.fib.iq/', '.fib.iq:8443/')):
+        assert payments.fib_app_links({kind + 'AppLink': invalid}, 'production') == {}

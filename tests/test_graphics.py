@@ -67,7 +67,7 @@ def test_secondary_mesa_gpu_used_when_default_renderers_fail(monkeypatch, tmp_pa
         device.mkdir()
         (device / 'class').write_text(kind)
         (device / 'driver').symlink_to(tmp_path / 'drivers' / driver)
-    assert graphics.mesa_devices() == ['pci-0000_01_00_0', 'pci-0000_02_00_0']
+    assert graphics.mesa_devices() == ['pci-0000_02_00_0', 'pci-0000_01_00_0']
     monkeypatch.setattr(graphics, 'renderer', lambda env, **kw:
                         'Mesa Intel' if env.get('DRI_PRIME') == 'pci-0000_02_00_0' else None)
     monkeypatch.setattr(graphics, 'qt_works', lambda env: True)
@@ -160,8 +160,8 @@ def test_qt_probe_requires_successful_frame(monkeypatch, code, output, expected)
 
 def test_accelerated_crash_restarts_once_in_raster(monkeypatch):
     launched = []
-    monkeypatch.setattr(graphics, 'select_environment', lambda env:
-                        {**env, 'QT_WIDGETS_RHI': '1', 'AIRLINK_PANEL_RENDERER': 'NVIDIA'})
+    monkeypatch.setattr(graphics, 'renderer', lambda env, **kw: 'NVIDIA')
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: True)
     class Child:
         def __init__(self, args, env):
             launched.append(env)
@@ -174,8 +174,8 @@ def test_accelerated_crash_restarts_once_in_raster(monkeypatch):
 
 def test_service_stop_does_not_restart_panel(monkeypatch):
     launched, forwarded = [], []
-    monkeypatch.setattr(graphics, 'select_environment', lambda env:
-                        {**env, 'QT_WIDGETS_RHI': '1', 'AIRLINK_PANEL_RENDERER': 'NVIDIA'})
+    monkeypatch.setattr(graphics, 'renderer', lambda env, **kw: 'NVIDIA')
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: True)
     class Child:
         def __init__(self, args, env):
             launched.append(env)
@@ -188,6 +188,70 @@ def test_service_stop_does_not_restart_panel(monkeypatch):
             forwarded.append(sig)
     monkeypatch.setattr(graphics.subprocess, 'Popen', Child)
     previous = signal.getsignal(signal.SIGTERM)
-    assert graphics.run_panel({}) == -15
+    assert graphics.run_panel({'DISPLAY': ':0'}) == -15
     assert len(launched) == 1 and forwarded == [signal.SIGTERM]
     assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def hybrid_machine(monkeypatch):
+    monkeypatch.setattr(graphics, 'nvidia_providers', lambda env: ['NVIDIA-G0'])
+    monkeypatch.setattr(graphics, 'mesa_devices', lambda: ['pci-0000_00_02_0'])
+    probes = []
+
+    def renderer(env, **kwargs):
+        probes.append(dict(env))
+        if env.get('DRI_PRIME'):
+            assert '__NV_PRIME_RENDER_OFFLOAD' not in env
+            assert '__GLX_VENDOR_LIBRARY_NAME' not in env
+            return 'Mesa Intel UHD 630'
+        return 'NVIDIA GeForce GTX 1660 Ti'
+
+    monkeypatch.setattr(graphics, 'renderer', renderer)
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: True)
+    return probes
+
+
+@pytest.mark.parametrize('codes,expected', [
+    ([0], ['NVIDIA GeForce GTX 1660 Ti']),
+    ([-11, 0], ['NVIDIA GeForce GTX 1660 Ti', 'Mesa Intel UHD 630']),
+    ([-11, -11, 0], ['NVIDIA GeForce GTX 1660 Ti', 'Mesa Intel UHD 630', 'Standard rendering (CPU)']),
+    ([-11, -11, 1], ['NVIDIA GeForce GTX 1660 Ti', 'Mesa Intel UHD 630', 'Standard rendering (CPU)']),
+])
+def test_hybrid_panel_fails_over_nvidia_intel_cpu(monkeypatch, codes, expected):
+    probes = hybrid_machine(monkeypatch)
+    launched = []
+
+    class Child:
+        def __init__(self, args, env):
+            launched.append(env)
+
+        def wait(self):
+            return codes[len(launched) - 1]
+
+    monkeypatch.setattr(graphics.subprocess, 'Popen', Child)
+    assert graphics.run_panel({'DISPLAY': ':0'}) == codes[-1]
+    assert [env['AIRLINK_PANEL_RENDERER'].removeprefix('OpenGL compositing — ')
+            for env in launched] == expected
+    if len(codes) == 1:
+        assert len(probes) == 1, 'Healthy NVIDIA must not probe unused fallback GPUs'
+    if len(codes) == 3:
+        assert not any(key in launched[-1] for key in ('DRI_PRIME', '__NV_PRIME_RENDER_OFFLOAD',
+                                                       '__GLX_VENDOR_LIBRARY_NAME'))
+
+
+def test_hybrid_startup_uses_intel_when_nvidia_qt_probe_fails(monkeypatch):
+    hybrid_machine(monkeypatch)
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: bool(env.get('DRI_PRIME')))
+    result = graphics.select_environment({'DISPLAY': ':0'})
+    assert result['AIRLINK_PANEL_RENDERER'] == 'OpenGL compositing — Mesa Intel UHD 630'
+
+
+def test_stop_during_hardware_probe_never_launches_panel(monkeypatch):
+    def renderer(env, **kwargs):
+        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        return 'NVIDIA GeForce GTX 1660 Ti'
+
+    monkeypatch.setattr(graphics, 'renderer', renderer)
+    monkeypatch.setattr(graphics, 'qt_works', lambda env: pytest.fail('Probe continued after stop'))
+    monkeypatch.setattr(graphics.subprocess, 'Popen', lambda *a, **kw: pytest.fail('Panel started after stop'))
+    assert graphics.run_panel({'DISPLAY': ':0'}) == 0

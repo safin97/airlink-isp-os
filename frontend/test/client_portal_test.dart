@@ -148,12 +148,12 @@ void main() {
           requests.where((r) => r.url.path == '/api/client/connection'),
           isEmpty,
         );
-        expect(find.byType(NavigationDestination), findsNWidgets(5));
-        expect(find.text('Our Cards'), findsOneWidget);
-        expect(find.text('Recharge'), findsOneWidget);
-        expect(find.text('SpeedTest'), findsOneWidget);
+        expect(find.byType(NavigationDestination), findsNWidgets(3));
+        expect(find.text('Our Cards'), findsNothing);
+        expect(find.text('Recharge'), findsNothing);
+        expect(find.text('SpeedTest'), findsNothing);
         expect(find.text('Internet speed'), findsNothing);
-        await tester.tap(find.text('Our Cards'));
+        await tester.tap(find.byType(NavigationDestination).at(1));
         await tester.pumpAndSettle();
         expect(
           find.text('AirLink plans synced from SAS4 Radius.'),
@@ -172,14 +172,11 @@ void main() {
         await tester.ensureVisible(find.byType(TextField));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'MY-CARD');
-        await tester.tap(find.byType(NavigationDestination).at(4));
-        await tester.pumpAndSettle();
         expect(find.text('First name'), findsOneWidget);
         expect(find.text('Ava'), findsOneWidget);
         expect(find.text('Sample'), findsOneWidget);
         expect(find.text('07500000000'), findsOneWidget);
-        expect(find.text('Recharge my account'), findsNothing);
-        await tester.tap(find.byType(NavigationDestination).at(3));
+        await tester.tap(find.byType(NavigationDestination).at(2));
         await tester.pumpAndSettle();
         expect(find.text('NOC Center'), findsOneWidget);
         expect(find.text('07501033002'), findsOneWidget);
@@ -215,10 +212,11 @@ void main() {
         );
         expect(find.text('Telecommunication company'), findsOneWidget);
         expect(find.text('Start speed test'), findsNothing);
-        await tester.tap(find.byType(NavigationDestination).at(1));
-        await tester.pumpAndSettle();
-        expect(find.text('Start speed test'), findsOneWidget);
-        expect(find.text('Recharge my account'), findsNothing);
+        expect(find.text('Usage'), findsNothing);
+        expect(
+          requests.where((r) => r.url.path == '/api/client/connection'),
+          isEmpty,
+        );
         await tester.tap(find.byType(NavigationDestination).at(0));
         await tester.pumpAndSettle();
         expect(find.text('Start speed test'), findsNothing);
@@ -253,11 +251,7 @@ void main() {
         await tester.tap(find.text('Continue to FIB payment'));
         await tester.pumpAndSettle();
         expect(find.text('Payment code: PAY-CODE'), findsOneWidget);
-        await tester.tap(find.byType(NavigationDestination).at(4));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Sign out'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Sign out'));
+        await tester.tap(find.byTooltip('Sign out'));
         await tester.pumpAndSettle();
         expect(find.text('Sign in'), findsOneWidget);
         expect(find.byType(NavigationBar), findsNothing);

@@ -123,7 +123,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
       expect(find.text('Discard unsaved changes?'), findsNothing);
-      expect(find.text('ISP Card • Users list'), findsOneWidget);
+      expect(find.text('Users list'), findsOneWidget);
       expect(requests.where((r) => r.method == 'PUT'), isEmpty);
       await tester.tap(find.text('customer'));
       await tester.pumpAndSettle();
@@ -147,7 +147,7 @@ void main() {
       expect(tester.widget<TextField>(input('First name')).readOnly, isTrue);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
-      expect(find.text('ISP Card • Users list'), findsOneWidget);
+      expect(find.text('Users list'), findsOneWidget);
       expect(requests.last.url.path, '/api/integrations/sas4/clients');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

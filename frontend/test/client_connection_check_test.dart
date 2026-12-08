@@ -71,7 +71,7 @@ void main() {
         '/api/client/account',
       ]);
       expect(find.textContaining('verified-subscriber'), findsWidgets);
-      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      expect(find.byType(NavigationDestination), findsNWidgets(3));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -152,7 +152,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: ClientPortal(api: api)));
       await tester.pumpAndSettle();
       expect(paths, ['/api/client/account']);
-      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      expect(find.byType(NavigationDestination), findsNWidgets(3));
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

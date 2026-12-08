@@ -9,7 +9,7 @@ import 'package:airlink_isp_os/sas4_clients.dart';
 void main() {
   for (final editable in [true, false]) {
     testWidgets(
-      'list recharge precedes Profile and respects permissions: $editable',
+      'list recharge follows Status and respects permissions: $editable',
       (tester) async {
         tester.view.physicalSize = const Size(1600, 1000);
         tester.view.devicePixelRatio = 1;
@@ -63,9 +63,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester.getTopLeft(find.text('Recharge card')).dx,
-          lessThan(tester.getTopLeft(find.text('Profile')).dx),
+          greaterThan(tester.getTopLeft(find.text('Status')).dx),
         );
-        final button = find.widgetWithText(TextButton, 'Recharge');
+        final button = find.widgetWithText(OutlinedButton, 'Recharge');
         if (editable) {
           await tester.tap(button);
           await tester.pumpAndSettle();
@@ -79,7 +79,7 @@ void main() {
           await tester.tap(find.widgetWithText(TextButton, 'Close'));
           await tester.pumpAndSettle();
         } else {
-          expect(tester.widget<TextButton>(button).onPressed, isNull);
+          expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
           expect(
             requests.any((r) => r.url.path.endsWith('/recharge')),
             isFalse,

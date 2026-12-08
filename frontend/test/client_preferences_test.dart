@@ -97,7 +97,7 @@ void main() {
           'DRAFT-PIN',
         );
         expect(accountReads, 1);
-        await tester.tap(find.byType(NavigationDestination).at(2));
+        await tester.tap(find.byType(NavigationDestination).at(1));
         await tester.pumpAndSettle();
         expect(find.text(tr('Slide to the right to pay')), findsOneWidget);
         expect(
@@ -112,7 +112,7 @@ void main() {
           TextDirection.ltr,
         );
         expect(find.text('AirLink Plus'), findsOneWidget);
-        await tester.tap(find.byType(NavigationDestination).at(3));
+        await tester.tap(find.byType(NavigationDestination).at(2));
         await tester.pumpAndSettle();
         expect(find.text(tr('NOC Center')), findsOneWidget);
         expect(find.text('07501033002'), findsOneWidget);

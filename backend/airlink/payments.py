@@ -254,7 +254,8 @@ def fib_app_links(result, environment):
         try:
             url = urlparse(value)
             hosts = ({f'{kind}.stage.first-iraqi-bank.co', f'{kind[0]}-stage.fib.iq'} if environment == 'sandbox'
-                     else {f'{kind}.first-iraqi-bank.co', f'{kind}.prod.first-iraqi-bank.co', f'{kind[0]}.fib.iq'})
+                     else {f'{kind}.first-iraqi-bank.co', f'{kind}.prod.first-iraqi-bank.co',
+                           f'{kind[0]}.fib.iq', f'{kind[0]}-prod.fib.iq'})
             if url.scheme == 'https' and url.hostname in hosts and not url.username and not url.password and url.port in (None, 443):
                 links[kind] = value
         except ValueError:
@@ -591,6 +592,10 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
 
 
 def reconcile_order(db, order):
+    # A customer retry and the background worker can reach the same order.
+    # Reload under a row lock before checking/cancelling it so a stale worker
+    # cannot revive an order whose PIN has already been released.
+    db.refresh(order, with_for_update=True)
     if order.status != 'pending':
         return
     if aware(order.created_at) < now() - timedelta(hours=24):
@@ -598,21 +603,24 @@ def reconcile_order(db, order):
         db.commit()
         return
     try:
-        status = verify_provider_payment(order)
         deadline = fib_deadline(order)
-        if status == 'pending' and deadline and now() >= deadline:
-            # Cancellation can race with payment. Always recheck the bank before
-            # releasing inventory, even after a timeout or a successful 204.
+        if deadline and now() >= deadline:
+            # FIB's 204 confirms cancellation of an unpaid payment. Cancel first
+            # at expiry and release immediately on success, without status polls.
+            # If cancellation races with payment or times out, verify instead.
             try:
                 cancel_fib_payment(order)
             except (PaymentError, httpx.HTTPError):
-                pass
-            status = verify_provider_payment(order)
+                status = verify_provider_payment(order)
+            else:
+                status = 'expired'
             if status == 'pending':
-                order.detail = 'The five-minute payment window has expired. Confirming cancellation with FIB; the recharge PIN remains locked.'
+                order.detail = 'The payment window has expired. Automatic cancellation was not confirmed and will be retried; the recharge PIN remains reserved.'
                 order.updated_at = now()
                 db.commit()
                 return
+        else:
+            status = verify_provider_payment(order)
         if status == 'declined' and deadline and now() >= deadline:
             status = 'expired'
     except (PaymentError, httpx.HTTPError) as exc:
@@ -646,7 +654,7 @@ def reconcile_order(db, order):
                 order.detail = 'Payment verified. Your recharge PIN is ready.'
                 audit(db, db.get(User, order.user_id), 'payment.pin_issued', order.id)
     if claimed and new_status == 'expired':
-        order.detail = 'Payment expired without payment. No recharge PIN was issued or used.'
+        order.detail = 'Payment expired without payment. The unused recharge PIN reservation was released. You can recharge again.'
         audit(db, db.get(User, order.user_id), 'payment.expired', order.id)
     elif claimed and new_status == 'paid_review':
         order.detail = 'Payment received, but payment within the five-minute window could not be verified. The PIN remains locked for owner review.'
@@ -732,6 +740,22 @@ def user_payments(user_id: int, user=Depends(sas4.sas4_access), db=Depends(get_d
 def may_view_order(user, order):
     return order and (order.user_id == user.id or
                       (section_access.has_capability(user, 'payment_gateways') and order.quote.get('merchant_owner_id') == user.id))
+
+
+def prepare_payment_retry(db, order):
+    """Resolve an elapsed FIB window before allowing a new customer checkout."""
+    db.refresh(order, with_for_update=True)
+    deadline = fib_deadline(order)
+    if order.status == 'pending' and deadline and now() >= deadline:
+        reconcile_order(db, order)
+        db.refresh(order, with_for_update=True)
+    allowed = order.status in ('expired', 'declined', 'creation_failed')
+    if allowed:
+        # Idempotently clean up this order's hold, never a newer reservation
+        # for the same PIN, and never delete the underlying inventory/PIN.
+        release_card(db, order)
+    db.commit()
+    return {'payment': public_order(order), 'can_retry': allowed}
 
 
 @router.get('/orders/{order_id}')

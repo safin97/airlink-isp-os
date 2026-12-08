@@ -1,11 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'api.dart';
 import 'app_language.dart';
 import 'branding.dart';
-import 'client_connection.dart';
 import 'client_dashboard_style.dart';
-import 'client_speed_gauge.dart';
 
 /// SAS4 timestamps without an offset use the ISP's Iraq time zone.
 DateTime? clientSubscriptionExpiry(dynamic value) {
@@ -19,27 +16,26 @@ DateTime? clientSubscriptionExpiry(dynamic value) {
 }
 
 class ClientDashboard extends StatefulWidget {
-  final Api api;
   final Map<String, dynamic> account;
   final int selectedTab;
   final bool busy;
   final String? error, message;
   final Future<void> Function() onRefresh;
+  final Future<void> Function() onSignOut;
   final ValueChanged<int> onTab;
-  final WidgetBuilder recharge, packages, profile, support;
+  final WidgetBuilder recharge, packages, support;
   const ClientDashboard({
     super.key,
-    required this.api,
     required this.account,
     required this.selectedTab,
     required this.busy,
     this.error,
     this.message,
     required this.onRefresh,
+    required this.onSignOut,
     required this.onTab,
     required this.recharge,
     required this.packages,
-    required this.profile,
     required this.support,
   });
   @override
@@ -84,7 +80,7 @@ class ClientDashboardState extends State<ClientDashboard> {
     final date = expiry?.toLocal();
     if (date == null) return '—';
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${date.year}-${two(date.month)}-${two(date.day)} · ${two(date.hour)}:${two(date.minute)} (local)';
+    return '${date.year}-${two(date.month)}-${two(date.day)} · ${two(date.hour)}:${two(date.minute)}';
   }
 
   void showRecharge() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -100,38 +96,6 @@ class ClientDashboardState extends State<ClientDashboard> {
         curve: Curves.easeOutCubic,
       );
     }
-  }
-
-  void showSpeedTest(BuildContext context) {
-    final speedKey = GlobalKey<ClientSpeedGaugeState>();
-    showDialog<void>(
-      context: context,
-      builder: (context) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    tooltip: tr('Close'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close),
-                  ),
-                ),
-                ClientSpeedGauge(key: speedKey),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      speedKey.currentState?.start();
-    });
   }
 
   void notices(BuildContext context) => showModalBottomSheet<void>(
@@ -180,185 +144,229 @@ class ClientDashboardState extends State<ClientDashboard> {
     ),
   );
 
-  Widget header(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [LanguageSelector(), ThemeToggle()],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) => AirLinkLogo(
-                      width: constraints.maxWidth < 160
-                          ? constraints.maxWidth
-                          : 160,
+  Widget header(BuildContext context) {
+    final compact =
+        MediaQuery.sizeOf(context).height < 600 ||
+        MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: AirLinkLogo(
+                      width: constraints.maxWidth.clamp(0, 112),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    tr('Welcome back'),
-                    style: TextStyle(color: clientMuted, fontSize: 14),
-                  ),
-                  Text(
-                    detail(widget.account['username']),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: tr('Refresh account'),
-              onPressed: widget.busy ? null : widget.onRefresh,
-              icon: Icon(Icons.refresh_rounded),
-            ),
-            IconButton(
-              tooltip: tr('Notifications'),
-              onPressed: () => notices(context),
-              icon: Icon(Icons.notifications_none_rounded),
-            ),
-            IconButton(
-              tooltip: tr('Open profile'),
-              onPressed: () => widget.onTab(4),
-              icon: CircleAvatar(
-                radius: 18,
-                backgroundColor: clientColor(0xff234568, 0xffdceafb),
-                child: Icon(
-                  Icons.person_outline_rounded,
-                  color: clientCyan,
-                  size: 22,
                 ),
               ),
+              const SizedBox(width: 8),
+              const LanguageSelector(),
+              const ThemeToggle(),
+              IconButton.filledTonal(
+                tooltip: tr('Sign out'),
+                onPressed: widget.busy ? null : widget.onSignOut,
+                icon: const Icon(Icons.logout_rounded),
+              ),
+            ],
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tr('Welcome back'),
+                        style: TextStyle(color: clientMuted, fontSize: 13),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        detail(widget.account['username']),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr('Refresh account'),
+                  onPressed: widget.busy ? null : widget.onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+                IconButton(
+                  tooltip: tr('Notifications'),
+                  onPressed: () => notices(context),
+                  icon: const Icon(Icons.notifications_none_rounded),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
-  Widget quickAction(IconData icon, String label, VoidCallback action) =>
-      Expanded(
-        child: OutlinedButton(
-          onPressed: action,
-          style: OutlinedButton.styleFrom(
-            backgroundColor: clientColor(0xff102b47, 0xffe6f0fc),
-            side: BorderSide(color: clientColor(0xff2c5076, 0xffbbd2e7)),
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
+  Widget accountField(String label, String value, {bool prominent = false}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr(label), style: TextStyle(color: clientMuted, fontSize: 12)),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: prominent ? 19 : 15,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+              letterSpacing: prominent ? -.4 : 0,
+            ),
           ),
-          child: Column(
+        ],
+      );
+
+  Widget detailGrid(List<(String, String)> fields, {bool prominent = false}) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final twoColumns =
+              constraints.maxWidth >= 300 &&
+              MediaQuery.textScalerOf(context).scale(15) <= 19;
+          final width = twoColumns
+              ? (constraints.maxWidth - 20) / 2
+              : constraints.maxWidth;
+          return Wrap(
+            spacing: 20,
+            runSpacing: 18,
             children: [
-              Icon(icon, color: clientCyan, size: 26),
-              const SizedBox(height: 9),
-              Text(
-                tr(label),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: clientColor(0xffffffff, 0xff163456),
+              for (final field in fields)
+                SizedBox(
+                  width: width,
+                  child: accountField(field.$1, field.$2, prominent: prominent),
+                ),
+            ],
+          );
+        },
+      );
+
+  Widget subscription(BuildContext context) {
+    final statusColor = expired
+        ? clientColor(0xffff8294, 0xffb4233d)
+        : expiry == null
+        ? clientMuted
+        : clientColor(0xff69efc5, 0xff087858);
+    return ClientGlass(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: clientCyan.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(Icons.wifi_rounded, color: clientCyan, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  tr('Your subscription'),
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
             ],
           ),
-        ),
-      );
-
-  Widget subscription(BuildContext context) => ClientGlass(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.wifi_rounded, color: clientCyan),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                tr('Your subscription'),
-                style: Theme.of(context).textTheme.titleLarge,
+          const SizedBox(height: 22),
+          Text(
+            tr('Service profile'),
+            style: TextStyle(color: clientMuted, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            detail(widget.account['profile']),
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: statusColor.withValues(alpha: .25)),
               ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    expired
+                        ? Icons.schedule_rounded
+                        : expiry == null
+                        ? Icons.help_outline_rounded
+                        : Icons.check_circle_rounded,
+                    size: 14,
+                    color: statusColor,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      tr(status),
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Divider(height: 36),
+          detailGrid([
+            ('First name', detail(widget.account['first_name'])),
+            ('Last name', detail(widget.account['last_name'])),
+            ('Phone number', detail(widget.account['phone'])),
+            ('Username', detail(widget.account['username'])),
+          ]),
+          const Divider(height: 36),
+          detailGrid([
+            (
+              'Recharge cost',
+              '${detail(widget.account['recharge_cost'])} ${widget.account['currency'] ?? ''}'
+                  .trim(),
+            ),
+            ('Time remaining', remaining),
+          ], prominent: true),
+          const SizedBox(height: 18),
+          accountField('Expiry', expiryLabel),
+          if (expired) ...[
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => reveal(rechargeKey),
+              icon: const Icon(Icons.add_card),
+              label: const AppText('Recharge now'),
             ),
           ],
-        ),
-        const SizedBox(height: 18),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color:
-                  (expired
-                          ? clientColor(0xffff667d, 0xffb4233d)
-                          : expiry == null
-                          ? clientMuted
-                          : clientColor(0xff69efc5, 0xff087858))
-                      .withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Text(
-              tr(status),
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: expired
-                    ? clientColor(0xffff8294, 0xffb4233d)
-                    : expiry == null
-                    ? clientMuted
-                    : clientColor(0xff69efc5, 0xff087858),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        for (final field in [
-          ('Username', detail(widget.account['username'])),
-          ('Service profile', detail(widget.account['profile'])),
-          (
-            'Recharge cost',
-            '${detail(widget.account['recharge_cost'])} ${widget.account['currency'] ?? ''}'
-                .trim(),
-          ),
-          ('Expiry', expiryLabel),
-          ('Time remaining', remaining),
-        ])
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr(field.$1),
-                  style: TextStyle(color: clientMuted, fontSize: 14),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  field.$2,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-          ),
-        if (expired)
-          FilledButton.icon(
-            onPressed: () => reveal(rechargeKey),
-            icon: Icon(Icons.add_card),
-            label: const AppText('Recharge now'),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   Widget home(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 850;
+      final wide = constraints.maxWidth >= 760;
       final recharge = ClientGlass(
         key: rechargeKey,
         child: Column(
@@ -378,56 +386,15 @@ class ClientDashboardState extends State<ClientDashboard> {
       return SingleChildScrollView(
         key: const PageStorageKey('dashboard-home'),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.fromLTRB(
+          constraints.maxWidth < 600 ? 16 : 24,
+          4,
+          constraints.maxWidth < 600 ? 16 : 24,
+          24,
+        ),
         child: Column(
           children: [
-            if (expired)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: clientColor(0xff3d1c2c, 0xffffe8ed),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.error_outline,
-                        color: clientColor(0xffff8294, 0xffb4233d),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: AppText(
-                          'Your subscription has expired. Recharge to renew your service.',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            Row(
-              children: [
-                quickAction(
-                  Icons.speed_rounded,
-                  'SpeedTest',
-                  () => showSpeedTest(context),
-                ),
-                const SizedBox(width: 10),
-                quickAction(
-                  Icons.add_card_rounded,
-                  'Recharge',
-                  () => reveal(rechargeKey),
-                ),
-                const SizedBox(width: 10),
-                quickAction(
-                  Icons.credit_card_rounded,
-                  'Our Cards',
-                  () => widget.onTab(2),
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
             if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,11 +409,6 @@ class ClientDashboardState extends State<ClientDashboard> {
               const SizedBox(height: 22),
               recharge,
             ],
-            const SizedBox(height: 24),
-            AppText(
-              'AirLink • Customer self-service',
-              style: TextStyle(color: clientMuted),
-            ),
           ],
         ),
       );
@@ -495,31 +457,12 @@ class ClientDashboardState extends State<ClientDashboard> {
                       child: RefreshIndicator(
                         onRefresh: widget.onRefresh,
                         child: switch (widget.selectedTab) {
-                          1 => ListView(
-                            padding: const EdgeInsets.all(20),
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: [
-                              Text(
-                                tr('My connection'),
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineSmall,
-                              ),
-                              const SizedBox(height: 8),
-                              const AppText(
-                                'Data usage totals are not available from your provider.',
-                              ),
-                              const SizedBox(height: 20),
-                              ClientConnection(api: widget.api),
-                            ],
-                          ),
-                          2 => SingleChildScrollView(
+                          1 => SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.all(20),
                             child: widget.packages(context),
                           ),
-                          3 => widget.support(context),
-                          4 => widget.profile(context),
+                          2 => widget.support(context),
                           _ => home(context),
                         },
                       ),
@@ -530,40 +473,56 @@ class ClientDashboardState extends State<ClientDashboard> {
             ),
           ),
         ),
-        bottomNavigationBar: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: clientColor(0xff234563, 0xffcddce9)),
-            ),
-          ),
-          child: NavigationBarTheme(
-            data: const NavigationBarThemeData(
-              labelTextStyle: WidgetStatePropertyAll(
-                TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              ),
-            ),
-            child: NavigationBar(
-              backgroundColor: clientColor(0xff091a2d, 0xffffffff),
-              indicatorColor: clientColor(0xff1d466c, 0xffd4e8fc),
-              selectedIndex: widget.selectedTab,
-              onDestinationSelected: widget.onTab,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              destinations: [
-                for (final item in [
-                  ('Home', Icons.home_rounded),
-                  ('Usage', Icons.bar_chart_rounded),
-                  ('Packages', Icons.credit_card_rounded),
-                  ('Support', Icons.support_agent_rounded),
-                  ('Profile', Icons.person_outline_rounded),
-                ])
-                  NavigationDestination(
-                    icon: Icon(item.$2),
-                    label: tr(item.$1),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: clientColor(0xff234563, 0xffcddce9),
+                        ),
+                      ),
+                    ),
+                    child: NavigationBarTheme(
+                      data: const NavigationBarThemeData(
+                        labelTextStyle: WidgetStatePropertyAll(
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      child: NavigationBar(
+                        height: 72,
+                        elevation: 0,
+                        maintainBottomViewPadding: true,
+                        backgroundColor: clientColor(0xff091a2d, 0xffffffff),
+                        indicatorColor: clientColor(0xff1d466c, 0xffd4e8fc),
+                        selectedIndex: widget.selectedTab,
+                        onDestinationSelected: widget.onTab,
+                        labelBehavior:
+                            MediaQuery.textScalerOf(context).scale(12) > 16
+                            ? NavigationDestinationLabelBehavior
+                                  .onlyShowSelected
+                            : NavigationDestinationLabelBehavior.alwaysShow,
+                        destinations: [
+                          for (final item in [
+                            ('Home', Icons.home_rounded),
+                            ('Packages', Icons.credit_card_rounded),
+                            ('Support', Icons.support_agent_rounded),
+                          ])
+                            NavigationDestination(
+                              icon: Icon(item.$2),
+                              label: tr(item.$1),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-              ],
-            ),
-          ),
-        ),
+                ),
+              ),
       ),
     ),
   );

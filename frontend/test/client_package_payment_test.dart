@@ -103,7 +103,7 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(home: ClientPortal(api: api)));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(NavigationDestination).at(2));
+      await tester.tap(find.byType(NavigationDestination).at(1));
       await tester.pumpAndSettle();
       expect(find.byType(ClientSlideToPay), findsNWidgets(5));
       final plusPay = find.descendant(
@@ -136,7 +136,7 @@ void main() {
       expect(payments, 1);
       expect(profile, 97);
       expect(find.text('Payment code: PAY-CODE'), findsOneWidget);
-      await tester.tap(find.byType(NavigationDestination).at(2));
+      await tester.tap(find.byType(NavigationDestination).at(1));
       await tester.pumpAndSettle();
       final basicPay = find.descendant(
         of: find.byType(ClientPlanCard).first,

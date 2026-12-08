@@ -1,14 +1,39 @@
 import 'package:flutter/material.dart';
 import 'app_language.dart';
 
-/// The classic SAS4 portal palette is scoped to ISP Card, including its dialogs.
+/// AirLink ISP workspace design, shared by its pages and dialogs.
 abstract final class Sas4Style {
-  static const canvas = Color(0xffe4e5e6);
-  static const header = Color(0xff354047);
-  static const accent = Color(0xff0085a3);
-  static const border = Color(0xffd8dde2);
-  static const ink = Color(0xff263238);
-  static const muted = Color(0xff596970);
+  static const canvas = Color(0xfff3f6fc);
+  static const header = Color(0xff0b1b35);
+  static const accent = Color(0xff0866ff);
+  static const border = Color(0xffdce3ef);
+  static const ink = Color(0xff142036);
+  static const muted = Color(0xff62718a);
+  static const sidebarText = Color(0xffd7e3f7);
+  static const sidebarDivider = Color(0xff263d5e);
+
+  static ThemeData navigationTheme() => theme().copyWith(
+    iconTheme: const IconThemeData(color: sidebarText, size: 20),
+    textTheme: theme().textTheme
+        .apply(bodyColor: sidebarText)
+        .copyWith(
+          bodyLarge: theme().textTheme.bodyLarge?.copyWith(
+            color: sidebarText,
+            fontSize: 13,
+          ),
+        ),
+    listTileTheme: const ListTileThemeData(
+      textColor: sidebarText,
+      iconColor: sidebarText,
+      selectedColor: Colors.white,
+      minTileHeight: 44,
+      horizontalTitleGap: 10,
+      shape: RoundedRectangleBorder(),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: sidebarText),
+    ),
+  );
 
   static ThemeData theme() {
     final base = ThemeData(
@@ -28,24 +53,35 @@ abstract final class Sas4Style {
           ),
     );
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: BorderRadius.circular(12),
     );
     final button = ButtonStyle(
       shape: WidgetStatePropertyAll(shape),
-      minimumSize: const WidgetStatePropertyAll(Size(36, 38)),
+      minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
       padding: const WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       ),
       textStyle: const WidgetStatePropertyAll(
-        TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        TextStyle(
+          fontFamily: 'sans-serif',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
     return base.copyWith(
       scaffoldBackgroundColor: canvas,
       dividerColor: border,
+      visualDensity: VisualDensity.compact,
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: shape,
+        textStyle: const TextStyle(fontSize: 13, color: ink),
+      ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: header,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.white,
+        foregroundColor: ink,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
@@ -58,15 +94,15 @@ abstract final class Sas4Style {
           vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: accent),
         ),
         labelStyle: const TextStyle(fontSize: 13, color: muted),
@@ -87,7 +123,7 @@ abstract final class Sas4Style {
       chipTheme: base.chipTheme.copyWith(
         shape: shape,
         side: const BorderSide(color: border),
-        selectedColor: const Color(0xffd7f0f6),
+        selectedColor: const Color(0xffe8f0ff),
       ),
       cardTheme: CardThemeData(
         color: Colors.white,
@@ -102,7 +138,7 @@ abstract final class Sas4Style {
         shape: shape,
       ),
       dataTableTheme: const DataTableThemeData(
-        headingRowColor: WidgetStatePropertyAll(Color(0xfff5f6f7)),
+        headingRowColor: WidgetStatePropertyAll(Color(0xffedf2fa)),
         headingTextStyle: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -110,8 +146,8 @@ abstract final class Sas4Style {
         ),
         dataTextStyle: TextStyle(fontSize: 13, color: ink),
         headingRowHeight: 42,
-        dataRowMinHeight: 40,
-        dataRowMaxHeight: 56,
+        dataRowMinHeight: 54,
+        dataRowMaxHeight: 72,
         columnSpacing: 24,
         horizontalMargin: 14,
         dividerThickness: .7,
@@ -126,6 +162,291 @@ class Sas4Theme extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Theme(data: Sas4Style.theme(), child: child);
+}
+
+class Sas4Page extends StatelessWidget {
+  const Sas4Page({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.child,
+    this.summary,
+    this.overview,
+    this.actions = const [],
+    this.panelTitle,
+  });
+  final String title, subtitle;
+  final String? summary, panelTitle;
+  final IconData icon;
+  final Widget child;
+  final Widget? overview;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppText(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    color: Sas4Style.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                AppText(
+                  subtitle,
+                  style: const TextStyle(fontSize: 14, color: Sas4Style.muted),
+                ),
+              ],
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+      const SizedBox(height: 22),
+      if (overview != null) ...[overview!, const SizedBox(height: 20)],
+      Sas4Panel(
+        title: panelTitle ?? title,
+        icon: icon,
+        summary: summary,
+        child: child,
+      ),
+    ],
+  );
+}
+
+class Sas4SummaryGrid extends StatelessWidget {
+  const Sas4SummaryGrid({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final columns = box.maxWidth >= 300 && box.maxWidth < 540
+          ? 2.clamp(1, children.length)
+          : (box.maxWidth / 245).floor().clamp(1, children.length);
+      return Wrap(
+        spacing: 16,
+        runSpacing: 16,
+        children: [
+          for (final child in children)
+            SizedBox(
+              width: (box.maxWidth - 16 * (columns - 1)) / columns,
+              child: child,
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class Sas4StatusBadge extends StatelessWidget {
+  const Sas4StatusBadge({super.key, required this.label, required this.color});
+  final String label;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class Sas4Identity extends StatelessWidget {
+  const Sas4Identity({super.key, required this.username, this.name});
+  final String username;
+  final String? name;
+  @override
+  Widget build(BuildContext context) {
+    final display = name == null || name!.trim().isEmpty || name == '—'
+        ? username
+        : name!;
+    final words = display
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final initials = words
+        .take(2)
+        .map((s) => s.characters.first)
+        .join()
+        .toUpperCase();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircleAvatar(
+          radius: 18,
+          backgroundColor: const Color(0xffe8f0ff),
+          child: Text(
+            initials,
+            style: const TextStyle(
+              color: Sas4Style.accent,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                display,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Sas4Style.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (display != username)
+                Text(
+                  username,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Sas4Style.muted, fontSize: 12),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class Sas4InfoStrip extends StatelessWidget {
+  const Sas4InfoStrip({super.key, required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xffeaf2ff),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.info_outline, color: Sas4Style.accent, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: AppText(
+            text,
+            style: const TextStyle(color: Sas4Style.ink, fontSize: 13),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Matches the compact path above SAS4 work areas, wrapping on small screens.
+class Sas4Breadcrumb extends StatelessWidget {
+  const Sas4Breadcrumb({super.key, required this.items});
+  final List<String> items;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: items.map(tr).join(' / '),
+    excludeSemantics: true,
+    child: Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Icon(Icons.home_outlined, size: 15, color: Sas4Style.muted),
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0)
+            const Icon(Icons.chevron_right, size: 14, color: Sas4Style.muted),
+          AppText(
+            items[i],
+            style: TextStyle(
+              fontSize: 12,
+              color: i == items.length - 1 ? Sas4Style.ink : Sas4Style.muted,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// Content tabs stay reachable on phones without requiring sidebar navigation.
+class Sas4Tabs extends StatelessWidget {
+  const Sas4Tabs({
+    super.key,
+    required this.labels,
+    required this.selected,
+    required this.onSelected,
+  });
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    decoration: const BoxDecoration(color: Colors.transparent),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Semantics(
+            selected: i == selected,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 44),
+                foregroundColor: i == selected ? Colors.white : Sas4Style.ink,
+                backgroundColor: i == selected
+                    ? Sas4Style.accent
+                    : Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+              ),
+              onPressed: () => onSelected(i),
+              child: AppText(labels[i]),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class Sas4Panel extends StatelessWidget {
@@ -150,22 +471,25 @@ class Sas4Panel extends StatelessWidget {
     decoration: BoxDecoration(
       color: Colors.white,
       border: Border.all(color: Sas4Style.border),
+      borderRadius: BorderRadius.circular(14),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: Sas4Style.header,
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: Sas4Style.border)),
+          ),
           padding: const EdgeInsetsDirectional.only(
-            start: 16,
-            end: 6,
-            top: 5,
-            bottom: 5,
+            start: 20,
+            end: 12,
+            top: 12,
+            bottom: 12,
           ),
           constraints: const BoxConstraints(minHeight: 48),
           child: Row(
             children: [
-              Icon(icon, color: Colors.white, size: 18),
+              Icon(icon, color: Sas4Style.accent, size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Wrap(
@@ -176,8 +500,8 @@ class Sas4Panel extends StatelessWidget {
                     AppText(
                       title,
                       style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
+                        color: Sas4Style.ink,
+                        fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -185,7 +509,7 @@ class Sas4Panel extends StatelessWidget {
                       Text(
                         summary!,
                         style: const TextStyle(
-                          color: Color(0xffdde5e9),
+                          color: Sas4Style.muted,
                           fontSize: 12,
                         ),
                       ),
@@ -195,8 +519,8 @@ class Sas4Panel extends StatelessWidget {
               IconButtonTheme(
                 data: IconButtonThemeData(
                   style: IconButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    disabledForegroundColor: Colors.white38,
+                    foregroundColor: Sas4Style.ink,
+                    disabledForegroundColor: Sas4Style.muted,
                     iconSize: 19,
                   ),
                 ),
@@ -229,7 +553,11 @@ class _Sas4TableState extends State<Sas4Table> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Container(
-      decoration: BoxDecoration(border: Border.all(color: Sas4Style.border)),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        border: Border.all(color: Sas4Style.border),
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Scrollbar(
         controller: controller,
         thumbVisibility: true,
@@ -307,66 +635,84 @@ class Sas4Metric extends StatelessWidget {
   final IconData icon;
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: Sas4Style.border),
-      borderRadius: BorderRadius.circular(2),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(height: 4, color: color),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      label,
-                      style: const TextStyle(
-                        color: Sas4Style.muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        value,
-                        style: const TextStyle(
-                          color: Sas4Style.ink,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                color: color.withValues(alpha: .1),
-                child: Icon(icon, color: color, size: 26),
-              ),
-            ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final compact = box.maxWidth < 210;
+      final number = FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          value,
+          style: const TextStyle(
+            color: Sas4Style.ink,
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        Container(
-          color: const Color(0xfff5f6f7),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: AppText(
-            note,
-            style: const TextStyle(color: Sas4Style.muted, fontSize: 11),
-          ),
+      );
+      final labelWidget = AppText(
+        label,
+        style: const TextStyle(
+          color: Sas4Style.muted,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
         ),
-      ],
-    ),
+      );
+      return Container(
+        padding: EdgeInsets.all(compact ? 14 : 18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: Sas4Style.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (compact) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, color: color, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: labelWidget),
+                ],
+              ),
+              const SizedBox(height: 12),
+              number,
+            ] else
+              Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .09),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, color: color, size: 28),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        labelWidget,
+                        const SizedBox(height: 6),
+                        number,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 12),
+            AppText(
+              note,
+              style: const TextStyle(color: Sas4Style.muted, fontSize: 11),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 

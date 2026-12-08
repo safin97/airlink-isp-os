@@ -250,7 +250,15 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
       labelText: tr(label),
       helperText: help == null ? null : tr(help),
       helperMaxLines: 3,
-      border: const OutlineInputBorder(),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      filled: editing && editable,
+      enabledBorder: !editing
+          ? const OutlineInputBorder(borderSide: BorderSide.none)
+          : null,
+      disabledBorder: !editing
+          ? const OutlineInputBorder(borderSide: BorderSide.none)
+          : null,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
     );
     if (kind == 'switch') {
       return SwitchListTile(
@@ -329,6 +337,164 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
     );
   }
 
+  Widget detailWorkspace() {
+    const personalKeys = {
+      'username',
+      'firstname',
+      'lastname',
+      'phone',
+      'email',
+      'company',
+      'address',
+      'city',
+      'notes',
+    };
+    const subscriptionKeys = {
+      'profile_id',
+      'expiration',
+      'enabled',
+      'parent_id',
+    };
+    final fields = (details!['fields'] as List).cast<Map>();
+    final personal = fields
+        .where((f) => personalKeys.contains(f['key']))
+        .toList();
+    final subscription = fields
+        .where((f) => subscriptionKeys.contains(f['key']))
+        .toList();
+    final additional = fields
+        .where(
+          (f) =>
+              !personalKeys.contains(f['key']) &&
+              !subscriptionKeys.contains(f['key']),
+        )
+        .toList();
+    Widget fieldsPanel(String title, IconData icon, List<Map> fields) =>
+        Sas4Panel(
+          title: title,
+          icon: icon,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final width = box.maxWidth >= 520
+                  ? (box.maxWidth - 20) / 2
+                  : box.maxWidth;
+              return Wrap(
+                spacing: 20,
+                runSpacing: 20,
+                children: [
+                  for (final field in fields)
+                    SizedBox(
+                      width: width,
+                      child: fieldWidget(Map<String, dynamic>.from(field)),
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+    final personalColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (personal.isNotEmpty)
+          fieldsPanel('Personal information', Icons.badge_outlined, personal),
+        if (additional.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          fieldsPanel(
+            'Account settings',
+            Icons.manage_accounts_outlined,
+            additional,
+          ),
+        ],
+      ],
+    );
+    final subscriptionColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (subscription.isNotEmpty) ...[
+          fieldsPanel('Subscription', Icons.layers_outlined, subscription),
+          const SizedBox(height: 20),
+        ],
+        Sas4Panel(
+          title: 'Recharge service',
+          icon: Icons.credit_card,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const AppText(
+                'Choose a recharge method and review the amount before confirming.',
+                style: TextStyle(color: Sas4Style.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              rechargeSquare(),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Sas4Panel(
+          title: 'Customer contact',
+          icon: Icons.chat_outlined,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: !canEdit || saving
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CustomerTelegram(
+                            api: widget.api,
+                            customerId: widget.userId,
+                          ),
+                        ),
+                      ),
+                icon: const Icon(Icons.send_outlined, size: 18),
+                label: const Text('Customer Telegram'),
+              ),
+              if (hasSection(widget.api.user ?? {}, 'whatsapp'))
+                OutlinedButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => CustomerWhatsApp(
+                              api: widget.api,
+                              customerId: widget.userId,
+                            ),
+                          ),
+                        ),
+                  icon: const Icon(Icons.chat_outlined, size: 18),
+                  label: const Text('Customer WhatsApp'),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    return Form(
+      key: form,
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 1000
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 3, child: personalColumn),
+                  const SizedBox(width: 20),
+                  Expanded(flex: 2, child: subscriptionColumn),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  personalColumn,
+                  const SizedBox(height: 20),
+                  subscriptionColumn,
+                ],
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
@@ -393,70 +559,27 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
                       ),
                     ),
                   if (details != null) ...[
-                    rechargeSquare(),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: !canEdit || saving
-                          ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => CustomerTelegram(
-                                  api: widget.api,
-                                  customerId: widget.userId,
-                                ),
-                              ),
-                            ),
-                      icon: const Icon(Icons.send_outlined),
-                      label: const Text('Customer Telegram'),
-                    ),
-                    if (hasSection(widget.api.user ?? {}, 'whatsapp'))
-                      OutlinedButton.icon(
-                        onPressed: saving
-                            ? null
-                            : () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => CustomerWhatsApp(
-                                    api: widget.api,
-                                    customerId: widget.userId,
-                                  ),
-                                ),
-                              ),
-                        icon: const Icon(Icons.chat_outlined),
-                        label: const Text('Customer WhatsApp'),
-                      ),
-                    const SizedBox(height: 20),
-                    AppText(
-                      editing
-                          ? 'Changes are saved to SAS4 when you select Save changes.'
-                          : 'Select Edit to change user information.',
-                    ),
-                    const SizedBox(height: 20),
                     Sas4Panel(
-                      title: 'User information',
+                      title: 'Subscriber account',
                       icon: Icons.person_outline,
-                      child: Form(
-                        key: form,
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = constraints.maxWidth >= 700
-                                ? (constraints.maxWidth - 20) / 2
-                                : constraints.maxWidth;
-                            return Wrap(
-                              spacing: 20,
-                              runSpacing: 20,
-                              children: [
-                                for (final field in details!['fields'])
-                                  SizedBox(
-                                    width: width,
-                                    child: fieldWidget(
-                                      Map<String, dynamic>.from(field),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Sas4Identity(
+                          username: '${details!['username'] ?? ''}',
+                          name: [
+                            controllers['firstname']?.text ?? '',
+                            controllers['lastname']?.text ?? '',
+                          ].where((part) => part.isNotEmpty).join(' '),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 20),
+                    detailWorkspace(),
+                    const SizedBox(height: 20),
+                    Sas4InfoStrip(
+                      text: editing
+                          ? 'Changes are saved to SAS4 when you select Save changes.'
+                          : 'Select Edit to change user information.',
                     ),
                   ],
                 ],

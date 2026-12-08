@@ -361,7 +361,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('ISP Card • Users list'), findsOneWidget);
+      expect(find.text('Users list'), findsOneWidget);
       expect(find.text('client-1'), findsOneWidget);
       expect(find.text('20 Mbps'), findsOneWidget);
       expect(find.text('Page 1 of 2'), findsOneWidget);

@@ -28,6 +28,28 @@ Shared-mode sessions store an encrypted local proof rather than a SAS4 token. Th
 
 ## Network setup
 
+### Optional HTTP client access
+
+The default deployment redirects HTTP to HTTPS. An operator who explicitly wants unencrypted customer access can enable `http://SERVER/client` while keeping staff APIs on HTTPS. Browsers will still label HTTP as **Not Secure**. Customer credentials, session cookies and account/recharge requests are unencrypted on this connection. This does not fix a PPPoE source-IP mismatch or change the automatic-login checks.
+
+Deploy the updated backend and deployment files to the live Linux appliance first, then run on that appliance (not the MikroTik or Mac):
+
+```sh
+sudo python3 /opt/airlink/deployment/enable_client_http.py
+```
+
+The helper backs up the existing Nginx configuration and environment under `/var/backups/airlink-client-http`, replaces only the standard port-80 redirect block, sets `AIRLINK_CLIENT_HTTP_ENABLED=true`, validates Nginx, restarts the API and reloads Nginx. It refuses an unrecognized custom HTTP configuration and restores the original files on a command failure. HTTP serves the portal and static assets, proxies only `/api/client/`, and denies other `/api/` routes. The HTTPS server block and staff cookie setting are preserved. Ensure TCP port 80 reaches this appliance through the existing network/firewall.
+
+HTTP sessions use a separate HttpOnly, SameSite=Strict cookie scoped to `/api/client`, so an existing Secure HTTPS cookie cannot prevent HTTP sign-in. HTTPS client sessions retain their Secure cookie in production. Do not set `AIRLINK_SECURE_COOKIES=false` for this feature; it also affects staff sessions. The build must use the normal same-origin API base (`API_BASE` empty).
+
+Verify `http://SERVER/client`, sign-in and account loading from a browser. Confirm an HTTP request to `/api/auth/login` returns 403 and the staff HTTPS dashboard still works. Existing cached redirects or a browser's HTTPS-only mode may require entering the complete HTTP URL in a fresh browser session. Revert with:
+
+```sh
+sudo python3 /opt/airlink/deployment/enable_client_http.py --disable
+```
+
+Disabling restores HTTPS redirects and stops accepting the HTTP session cookie. This helper is not automatically applied by application updates.
+
 The local Mac preview listens only on loopback; it is not publicly hosted. For customers to reach the page, run AirLink on a reachable server using the existing HTTPS Nginx deployment and route both ISP and public traffic to that server.
 
 For auto-login, preserve each subscriber's actual PPPoE address all the way to the trusted web proxy. Shared NAT addresses cannot identify an individual account. Do not include NAT egress or proxy addresses in the subscriber ranges. Enable subscriber source-address validation on the ISP network.
@@ -42,19 +64,25 @@ Every click on **FIB Bank** on Home refreshes the SAS4 unused-PIN check. The pag
 
 Automated tests mock native customer authentication and FIB. A real subscriber sign-in, ISP routing/accounting match and production payment still need end-to-end validation on the deployed network.
 
-## Signal, internet and speed checks
+When the five-minute payment window ends, **Recharge again** checks the customer's existing FIB order directly, even if the background worker has not yet resolved it. At expiry, the background worker and open portal automatically request cancellation first. A successful FIB cancellation response (HTTP 204) immediately releases the PIN reservation without waiting for another status response. If cancellation fails or times out, AirLink checks payment status and retries unresolved cancellation later. Confirmed expired/declined payments and failed creation attempts can release their own reservation; the PIN inventory itself is not deleted. A later payment's reservation cannot be removed by retrying an older order. The page then refreshes account details, obtains a new transaction reference and checks unused PIN stock before the customer creates the next payment. The previous payment remains in history.
 
-The signed-in portal uses a persistent phone-style bottom navigation bar: **Home**, **Usage**, **Packages**, **Support**, and **Profile**. Home contains service details, the speed gauge and recharge controls; Profile contains customer details and sign-out. Usage opens **My connection** for wireless signal, internet checks and speed tests. Switching tabs preserves the recharge form and pending payment. Leaving Usage stops its checks and monitoring refresh. Support introduces the portal without inventing provider contact information. Wireless signal is read from the existing customer monitoring service using the owner's configured SNMP/device credentials. AirLink matches both the subscriber ID and username, requires one unique IP/session in a current RADIUS snapshot, and returns only the signal, timestamp and status. It never returns device passwords or other customers' data. Missing, ambiguous or stale readings are shown as unavailable; signal readings older than 90 seconds are hidden. The panel refreshes every 30 seconds and has a manual refresh button. Device access must be enabled and the subscriber device reachable from AirLink.
+An unconfirmed cancellation with pending/uncertain payment status, payments requiring review and received funds do not release the PIN. If payment completed during the retry, AirLink shows that result instead of starting another charge. The background worker and customer retry reload the order under a database row lock before reconciliation. Refreshing account details also updates the current payment view from its latest saved status.
 
-**Check internet** makes a browser HTTPS request to Cloudflare's public test endpoint. A successful response proves that endpoint is reachable; a failure can also mean filtering or a test-server problem. This is separate from RADIUS online status.
+## Customer navigation
 
-**Start speed test** runs directly from the customer's browser to Cloudflare, showing estimated download/upload Mbps, median HTTP round-trip latency and HTTP timing jitter. It uses bounded adaptive transfers (at most 25.25 MB of payload), 12-second request timeouts, no account credentials, and a stop button. No test starts automatically and no results are saved. Tests measure the connection currently used by the browser; users on mobile data must connect to their home Wi-Fi to measure their home service. Single-request estimates include HTTP overhead and can understate high-capacity connections. The endpoint contract is documented in [Cloudflare's speed-test project](https://github.com/cloudflare/speedtest).
+The signed-in portal has three tabs: **Home**, **Packages**, and **Support**. The Profile tab is removed; the sign-out icon is at the top right, including in landscape and right-to-left layouts. Usage and its connection/speed-test page have been removed from customer navigation. Opening the dashboard or moving between its tabs does not start connection monitoring. Home contains only **Your subscription** and **Recharge your service**, with first name, last name and phone in the subscription details. Switching tabs preserves the recharge form and pending payment.
 
-## Home shortcuts
+## Mobile layout
 
-Home offers **Our Cards**, **Recharge**, and **SpeedTest**. Our Cards syncs AirLink Basic, Plus, Pro, Ultra and Max from the saved SAS4 profile list. Each plan appears as a branded business card with the AirLink logo and the owner-specified catalog price: Basic 20,000, Plus 25,000, Pro 32,000, Ultra 40,000, and Max 50,000 IQD. Profiles not present in SAS4 are not invented. Refresh cards re-reads SAS4 names and stock while preserving these catalog prices. The catalog never retrieves PINs or creates payments. Recharge returns to the PIN/FIB form. Each card has Pay, which selects that package and checks recharge availability. A different package is applied only after verified FIB payment, as described below. Stock labels reflect series counts, with local reservations and actual PIN eligibility rechecked at checkout. SAS4 sometimes returns a blank used-card count for new series; this means the individual PIN must be checked, not that the series is sold out. PIN usage fields still determine whether a card can be purchased. FIB continues to charge the actual refill-card value, which can differ from the catalog price; the explicit checkout amount and payment step remain unchanged.
+The customer dashboard uses a compact header, larger touch controls, rounded subscription/recharge cards and a bottom navigation bar inside the device safe area. Subscription details include first name, last name, phone and username, with two columns when space and text size allow. Home keeps only subscription and recharge content. Wider landscape layouts place those cards side by side. The header contracts and bottom navigation hides while the keyboard is open, preserving the PIN draft.
 
-The Home **SpeedTest** shortcut reveals and starts the in-app speed gauge. Its measurements come from the browser connection to Cloudflare; they are not Speedtest.net results. The connection test is also available under Usage.
+Layout checks cover a 440 × 956 logical-pixel large-iPhone viewport, 956 × 440 landscape, smaller phones, enlarged text, light/dark appearance and right-to-left text, including simulated display cutout and home-indicator insets. These are Flutter layout checks, not a claim of physical iPhone or Safari certification. The web viewport adapts to device width and permits browser zoom.
+
+## Home and packages
+
+After login, the Home content is limited to **Your subscription** and **Recharge your service**. Subscription status and expiry remain inside the subscription card. The header and bottom navigation remain available. The **Packages** tab contains Our Cards, which syncs AirLink Basic, Plus, Pro, Ultra and Max from the saved SAS4 profile list. Each plan appears as a branded business card with the AirLink logo and the owner-specified catalog price: Basic 20,000, Plus 25,000, Pro 32,000, Ultra 40,000, and Max 50,000 IQD. Profiles not present in SAS4 are not invented. Refresh cards re-reads SAS4 names and stock while preserving these catalog prices. The catalog never retrieves PINs or creates payments. Each card has Pay, which selects that package and checks recharge availability. A different package is applied only after verified FIB payment, as described below. Stock labels reflect series counts, with local reservations and actual PIN eligibility rechecked at checkout. SAS4 sometimes returns a blank used-card count for new series; this means the individual PIN must be checked, not that the series is sold out. PIN usage fields still determine whether a card can be purchased. FIB continues to charge the actual refill-card value, which can differ from the catalog price; the explicit checkout amount and payment step remain unchanged.
+
+Home has no SpeedTest, Recharge or Our Cards shortcut row. The Usage tab is removed.
 
 ## Package payments
 

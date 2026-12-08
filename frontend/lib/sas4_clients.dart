@@ -1,4 +1,3 @@
-import 'app_theme.dart';
 import 'sas4_design.dart';
 import 'app_language.dart';
 
@@ -278,6 +277,54 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     );
   }
 
+  Widget pageSummary(List<dynamic> rows) {
+    final online = rows
+        .where(
+          (r) => r['online'] == true || '${r['status']}'.contains('online'),
+        )
+        .length;
+    final expired = rows
+        .where((r) => '${r['status']}'.contains('expired'))
+        .length;
+    final active = rows
+        .where((r) => '${r['status']}'.startsWith('active'))
+        .length;
+    final readings = rows.where((r) => r['signal_dbm'] != null).length;
+    return Sas4SummaryGrid(
+      children: [
+        Sas4Metric(
+          label: onlineOnly ? 'Online sessions' : 'Matching users',
+          value: '${result!['total']}',
+          note: 'Current search',
+          icon: Icons.people_outline,
+          color: Sas4Style.accent,
+        ),
+        if (!onlineOnly)
+          Sas4Metric(
+            label: 'Active',
+            value: '$active',
+            note: 'On this page',
+            icon: Icons.verified_user_outlined,
+            color: const Color(0xff16834a),
+          ),
+        Sas4Metric(
+          label: onlineOnly ? 'Signal readings' : 'Online',
+          value: '${onlineOnly ? readings : online}',
+          note: 'On this page',
+          icon: Icons.wifi,
+          color: const Color(0xff16834a),
+        ),
+        Sas4Metric(
+          label: onlineOnly ? 'Displayed sessions' : 'Expired',
+          value: '${onlineOnly ? rows.length : expired}',
+          note: 'On this page',
+          icon: Icons.schedule,
+          color: const Color(0xffb36a05),
+        ),
+      ],
+    );
+  }
+
   String text(dynamic value) =>
       value == null || value.toString().isEmpty ? '—' : value.toString();
 
@@ -408,12 +455,25 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     final waitingForSnapshot =
         onlineOnly &&
         (collectionStatus == 'warming' || collectionStatus == 'unavailable');
-    return Sas4Panel(
-      title: viewingDashboard
-          ? 'ISP Card • Dashboard'
+    return Sas4Page(
+      subtitle: viewingDashboard
+          ? 'Your subscribers and service access at a glance.'
           : onlineOnly
-          ? 'ISP Card • Online users'
-          : 'ISP Card • Users list',
+          ? 'Monitor active sessions and customer connections.'
+          : 'Manage subscribers and service access.',
+      panelTitle: viewingDashboard
+          ? 'Account overview'
+          : onlineOnly
+          ? 'Live sessions'
+          : 'Users overview',
+      overview: !viewingDashboard && result != null && !waitingForSnapshot
+          ? pageSummary(rows)
+          : null,
+      title: viewingDashboard
+          ? 'Dashboard'
+          : onlineOnly
+          ? 'Online users'
+          : 'Users list',
       icon: viewingDashboard
           ? Icons.dashboard_outlined
           : onlineOnly
@@ -475,7 +535,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   '$warning',
-                  style: TextStyle(color: themeColor(0xffffb454, 0xff995000)),
+                  style: TextStyle(color: const Color(0xff995000)),
                 ),
               ),
             if (dashboard?['fetched_at'] != null)
@@ -483,10 +543,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   'Fetched ${DateTime.tryParse(dashboard!['fetched_at'])?.toLocal().toString().split('.').first ?? 'now'}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: themeColor(0xff99acc6, 0xff52627a),
-                  ),
+                  style: TextStyle(fontSize: 12, color: Sas4Style.muted),
                 ),
               ),
           ],
@@ -540,8 +597,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    textStyle: const TextStyle(fontSize: 14),
-                    minimumSize: const Size(0, 32),
+                    textStyle: const TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 14,
+                    ),
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -610,8 +670,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 child: DataTable(
                   showCheckboxColumn: false,
                   headingRowHeight: 42,
-                  dataRowMinHeight: 40,
-                  dataRowMaxHeight: 52,
+                  dataRowMinHeight: 64,
+                  dataRowMaxHeight: 64,
                   horizontalMargin: 10,
                   columnSpacing: 24,
                   headingTextStyle: TextStyle(
@@ -625,9 +685,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                   ),
                   columns: [
                     for (final label in [
-                      'Status',
-                      'Username',
-                      if (!onlineOnly) ...['Name', 'Recharge card', 'Profile'],
+                      'Subscriber',
+                      if (!onlineOnly) 'Profile',
                       if (onlineOnly) ...[
                         'IP address',
                         'Device type',
@@ -637,6 +696,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                       ],
                       'Expiration',
                       'SAS4 manager',
+                      'Status',
+                      if (!onlineOnly) 'Recharge card',
                     ])
                       DataColumn(label: AppText(label)),
                   ],
@@ -645,31 +706,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                         (row) => DataRow(
                           cells: [
                             DataCell(
-                              Tooltip(
-                                message: statusLabel(
-                                  row,
-                                ).split(' • ').map(tr).join(' • '),
-                                child: Semantics(
-                                  label: statusLabel(
-                                    row,
-                                  ).split(' • ').map(tr).join(' • '),
-                                  child: Container(
-                                    width: 18,
-                                    height: 18,
-                                    decoration: BoxDecoration(
-                                      color: statusColor(statusLabel(row)),
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                text(row['username']),
-                                style: const TextStyle(
-                                  color: Sas4Style.accent,
-                                  fontWeight: FontWeight.w600,
+                              SizedBox(
+                                width: 190,
+                                child: Sas4Identity(
+                                  username: text(row['username']),
+                                  name: row['name']?.toString(),
                                 ),
                               ),
                               onTap:
@@ -679,34 +720,10 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                                   ? () => openUser(row)
                                   : null,
                             ),
-                            if (!onlineOnly) ...[
-                              DataCell(Text(text(row['name']))),
-                              DataCell(
-                                TextButton.icon(
-                                  onPressed:
-                                      (int.tryParse('${row['id']}') ?? 0) > 0 &&
-                                          canEditSection(
-                                            widget.api.user ?? {},
-                                            'isp_card',
-                                          )
-                                      ? () => openRecharge(row)
-                                      : null,
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 28),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  icon: const Icon(Icons.credit_card, size: 16),
-                                  label: const AppText('Recharge'),
-                                ),
-                              ),
+                            if (!onlineOnly)
                               DataCell(Text(text(row['profile']))),
-                            ],
-                            if (onlineOnly)
-                              DataCell(SelectableText(text(row['ip_address']))),
                             if (onlineOnly) ...[
+                              DataCell(SelectableText(text(row['ip_address']))),
                               DataCell(
                                 Text(
                                   row['vendor_label']?.toString() ??
@@ -721,12 +738,48 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                             ],
                             DataCell(Text(text(row['expiration']))),
                             DataCell(Text(text(row['manager']))),
+                            DataCell(
+                              Sas4StatusBadge(
+                                label: statusLabel(
+                                  row,
+                                ).split(' • ').map(tr).join(' • '),
+                                color: statusColor(statusLabel(row)),
+                              ),
+                            ),
+                            if (!onlineOnly)
+                              DataCell(
+                                OutlinedButton.icon(
+                                  onPressed:
+                                      (int.tryParse('${row['id']}') ?? 0) > 0 &&
+                                          canEditSection(
+                                            widget.api.user ?? {},
+                                            'isp_card',
+                                          )
+                                      ? () => openRecharge(row)
+                                      : null,
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 36),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.credit_card, size: 16),
+                                  label: const AppText('Recharge'),
+                                ),
+                              ),
                           ],
                         ),
                       )
                       .toList(),
                 ),
               ),
+            if (onlineOnly) ...[
+              const SizedBox(height: 16),
+              const Sas4InfoStrip(
+                text:
+                    'Missing device readings are marked unavailable. Last reported values remain visible while refreshing.',
+              ),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -734,8 +787,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
               children: [
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    textStyle: const TextStyle(fontSize: 14),
-                    minimumSize: const Size(0, 32),
+                    textStyle: const TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 14,
+                    ),
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -751,8 +807,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 ),
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    textStyle: const TextStyle(fontSize: 14),
-                    minimumSize: const Size(0, 32),
+                    textStyle: const TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 14,
+                    ),
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -768,10 +827,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                             ? 'Waiting for the first background collection'
                             : 'Collection time unavailable')
                       : 'Fetched ${DateTime.tryParse(result!['fetched_at'])?.toLocal().toString().split('.').first ?? result!['fetched_at']}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: themeColor(0xff99acc6, 0xff52627a),
-                  ),
+                  style: TextStyle(fontSize: 12, color: Sas4Style.muted),
                 ),
               ],
             ),

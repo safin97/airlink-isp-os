@@ -181,7 +181,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
-      expect(find.text('Updated'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'First name'),
+            )
+            .controller!
+            .text,
+        'Updated',
+      );
       await tester.pump(const Duration(seconds: 10));
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
@@ -191,10 +199,26 @@ void main() {
       );
       pending.complete(record('Remote change'));
       await tester.pumpAndSettle();
-      expect(find.text('My draft'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'First name'),
+            )
+            .controller!
+            .text,
+        'My draft',
+      );
       await tester.pump(const Duration(seconds: 20));
       expect(calls, 3);
-      expect(find.text('My draft'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'First name'),
+            )
+            .controller!
+            .text,
+        'My draft',
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );

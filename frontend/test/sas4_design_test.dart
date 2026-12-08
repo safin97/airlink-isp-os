@@ -8,8 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
+import 'package:airlink_isp_os/main.dart';
 import 'package:airlink_isp_os/sas4_design.dart';
 import 'package:airlink_isp_os/sas4_clients.dart';
+import 'package:airlink_isp_os/sas4_user_details.dart';
 import 'package:airlink_isp_os/sas4_reports.dart';
 import 'package:airlink_isp_os/card_system.dart';
 
@@ -18,7 +20,62 @@ Api fixture() => Api(
     expect(request.method, 'GET');
     final path = request.url.path;
     Object result;
-    if (path == '/api/integrations/sas4') {
+    if (path == '/api/auth/me') {
+      result = {
+        'role': 'manager',
+        'username': 'Branch manager',
+        'sections': ['isp_card', 'card_system'],
+      };
+    } else if (path.endsWith('/users/1')) {
+      result = {
+        'id': 1,
+        'username': 'alihassan01',
+        'can_recharge': true,
+        'status': 'active • online',
+        'fields': [
+          for (final item in [
+            ['username', 'Username', 'alihassan01'],
+            ['firstname', 'First name', 'Ali'],
+            ['lastname', 'Last name', 'Hassan'],
+            ['phone', 'Phone number', '+964 7XX XXX XXXX'],
+            ['email', 'Email', 'subscriber@example.com'],
+            ['address', 'Address', 'Duhok'],
+            ['expiration', 'Card expiry date', '2026-12-15 12:00:00'],
+          ])
+            {
+              'key': item[0],
+              'label': item[1],
+              'value': item[2],
+              'kind': 'text',
+              'editable': true,
+            },
+          {
+            'key': 'new_password',
+            'label': 'New password',
+            'value': null,
+            'kind': 'password',
+            'editable': true,
+          },
+          {
+            'key': 'profile_id',
+            'label': 'Service profile',
+            'value': 3,
+            'kind': 'select',
+            'editable': false,
+            'options': [
+              {'value': 3, 'label': 'Home 30 Mbps'},
+            ],
+          },
+          {
+            'key': 'enabled',
+            'label': 'Enabled',
+            'value': true,
+            'kind': 'switch',
+            'editable': true,
+          },
+        ],
+      };
+    } else if (path == '/api/integrations/sas4') {
       result = {'configured': true};
     } else if (path.endsWith('/dashboard')) {
       result = {
@@ -75,16 +132,16 @@ Api fixture() => Api(
         'last_page': 1,
         'total': 3,
         'columns': [
-          {'key': 'date', 'label': 'Date'},
-          {'key': 'manager', 'label': 'Manager'},
+          {'key': 'period', 'label': 'Date'},
+          {'key': 'profile', 'label': 'Service profile'},
           {'key': 'activations', 'label': 'Activations'},
           {'key': 'value', 'label': 'Value'},
         ],
         'rows': [
           for (var i = 1; i <= 3; i++)
             {
-              'date': '2026-12-0$i',
-              'manager': 'Branch manager',
+              'period': '2026-12-0$i',
+              'profile': 'Home 30 Mbps',
               'activations': 12 + i,
               'value': '${(12 + i) * 15000} IQD',
             },
@@ -142,16 +199,117 @@ Api fixture() => Api(
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
   }),
-)..user = {'role': 'owner'};
+)..user = {'role': 'owner', 'username': 'AirLink admin'};
 
 void main() {
   setUpAll(() async {
     const font = String.fromEnvironment('SAS4_FONT');
     if (const bool.fromEnvironment('SAS4_CAPTURE') && font.isNotEmpty) {
       final bytes = await File(font).readAsBytes();
-      await (FontLoader('sans-serif')..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      await (FontLoader(
+        'sans-serif',
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      for (final family in ['Roboto', 'monospace']) {
+        await (FontLoader(
+          family,
+        )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      }
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     }
   });
+  for (final width in [360.0, 1440.0]) {
+    for (final direction in TextDirection.values) {
+      testWidgets('SAS4 shell navigation $width $direction', (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 1100));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final api = fixture()
+          ..user = {
+            'role': 'manager',
+            'username': 'Branch manager',
+            'sections': ['isp_card', 'card_system'],
+          };
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) =>
+                Directionality(textDirection: direction, child: child!),
+            home: RepaintBoundary(
+              key: const ValueKey('shell-capture'),
+              child: Operations(api: api, logout: () async {}),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(Sas4Page),
+            matching: find.text('Dashboard'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        if (const bool.fromEnvironment('SAS4_CAPTURE') &&
+            direction == TextDirection.ltr) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(const ValueKey('shell-capture')),
+          );
+          await tester.runAsync(() async {
+            final image = await boundary.toImage(pixelRatio: 1);
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final dir = Directory('../test-results/isp-card-redesign')
+              ..createSync(recursive: true);
+            File(
+              '${dir.path}/shell-${width.toInt()}.png',
+            ).writeAsBytesSync(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+        if (width < 1050) {
+          await tester.tap(find.byIcon(Icons.menu));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.widgetWithText(ListTile, 'Users'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(Sas4Page),
+            matching: find.text('Users list'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Sas4Tabs),
+            matching: find.text('Online users'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(Sas4Page),
+            matching: find.text('Online users'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        if (width < 1050) {
+          await tester.tap(find.byIcon(Icons.menu));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(const ValueKey('isp-card-system')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Saved FIB PINs'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SavedCardInventory), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        api.client.close();
+      });
+    }
+  }
   for (final width in [360.0, 1440.0]) {
     for (final screen in [
       'dashboard',
@@ -160,6 +318,7 @@ void main() {
       'cards',
       'reports',
       'saved',
+      'details',
     ]) {
       testWidgets('SAS4 $screen fits at $width without changing data', (
         tester,
@@ -177,6 +336,7 @@ void main() {
           ),
           'cards' => CardSystem(api: api),
           'reports' => Sas4Reports(api: api),
+          'details' => Sas4UserDetails(api: api, userId: 1),
           _ => SavedCardInventory(api: api),
         };
         await tester.pumpWidget(
@@ -185,10 +345,12 @@ void main() {
               child: RepaintBoundary(
                 key: const ValueKey('capture'),
                 child: Scaffold(
-                  body: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: child,
-                  ),
+                  body: screen == 'details'
+                      ? child
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: child,
+                        ),
                 ),
               ),
             ),
@@ -209,6 +371,8 @@ void main() {
           );
           expect(horizontal, findsOneWidget);
           if (width == 360) {
+            await tester.ensureVisible(horizontal);
+            await tester.pumpAndSettle();
             await tester.drag(horizontal, const Offset(-200, 0));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
@@ -217,6 +381,17 @@ void main() {
           }
         }
         if (const bool.fromEnvironment('SAS4_CAPTURE')) {
+          if (screen != 'details') {
+            final vertical = find
+                .byWidgetPredicate(
+                  (w) =>
+                      w is SingleChildScrollView &&
+                      w.scrollDirection == Axis.vertical,
+                )
+                .first;
+            await tester.drag(vertical, const Offset(0, 2500));
+            await tester.pumpAndSettle();
+          }
           final boundary = tester.renderObject<RenderRepaintBoundary>(
             find.byKey(const ValueKey('capture')),
           );

@@ -5,6 +5,92 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'app_language.dart';
 
+/// Statistics contain SQL rollups as well as detail rows. Only chart detail
+/// records on this page; adding rollups would double-count activations.
+List<({String label, double count})> sas4ActivationEntries(List<dynamic> rows) {
+  final entries = <({String label, double count})>[];
+  for (final row in rows) {
+    if (row is! Map ||
+        row['period'] == null ||
+        row['profile'] == null ||
+        row['period'] == 'Total' ||
+        row['profile'] == 'Total') {
+      continue;
+    }
+    final count = num.tryParse('${row['activations']}');
+    if (count == null || !count.isFinite || count < 0) continue;
+    entries.add((
+      label: '${row['period']} · ${row['profile']}',
+      count: count.toDouble(),
+    ));
+  }
+  return entries;
+}
+
+class Sas4ActivationChart extends StatelessWidget {
+  const Sas4ActivationChart({super.key, required this.rows});
+  final List<dynamic> rows;
+  @override
+  Widget build(BuildContext context) {
+    final entries = sas4ActivationEntries(rows).take(8).toList();
+    final maximum = entries.fold<double>(
+      1,
+      (value, e) => e.count > value ? e.count : value,
+    );
+    return Sas4Panel(
+      title: 'Activation breakdown',
+      icon: Icons.bar_chart,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppText(
+            'First 8 detail rows on this page • Total rows excluded',
+            style: TextStyle(fontSize: 12, color: Sas4Style.muted),
+          ),
+          const SizedBox(height: 18),
+          for (final entry in entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.label,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        entry.count.toStringAsFixed(0),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  LinearProgressIndicator(
+                    value: entry.count / maximum,
+                    minHeight: 10,
+                    borderRadius: BorderRadius.circular(5),
+                    color: Sas4Style.accent,
+                    backgroundColor: const Color(0xffeaf0fa),
+                    semanticsLabel: entry.label,
+                    semanticsValue: entry.count.toStringAsFixed(0),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class Sas4Reports extends StatefulWidget {
   final Api api;
   const Sas4Reports({super.key, required this.api});
@@ -220,8 +306,37 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
     final rows = result?['rows'] as List? ?? [];
     final page = result?['page'] as int? ?? 1;
     final lastPage = result?['last_page'] as int? ?? 1;
-    return Sas4Panel(
-      title: 'SAS4 Reports',
+    return Sas4Page(
+      title: 'Reports',
+      subtitle: 'Review activations, collections and card performance.',
+      panelTitle: 'SAS4 Reports',
+      overview: result == null
+          ? null
+          : Sas4SummaryGrid(
+              children: [
+                Sas4Metric(
+                  label: 'Matching records',
+                  value: '${result!['total']}',
+                  note: 'Current filters',
+                  icon: Icons.receipt_long_outlined,
+                  color: Sas4Style.accent,
+                ),
+                Sas4Metric(
+                  label: 'Displayed records',
+                  value: '${rows.length}',
+                  note: 'On this page',
+                  icon: Icons.table_rows_outlined,
+                  color: const Color(0xff16834a),
+                ),
+                Sas4Metric(
+                  label: 'Page',
+                  value: '$page / $lastPage',
+                  note: 'Current report',
+                  icon: Icons.description_outlined,
+                  color: const Color(0xffb36a05),
+                ),
+              ],
+            ),
       icon: Icons.receipt_long_outlined,
       summary: result == null ? null : '${result!['total']} ${tr('records')}',
       actions: [
@@ -498,6 +613,12 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
                   reports.isEmpty ? initialize() : load(apply: true),
               child: const AppText('Retry'),
             ),
+          if (statistics &&
+              result != null &&
+              sas4ActivationEntries(rows).isNotEmpty) ...[
+            Sas4ActivationChart(rows: rows),
+            const SizedBox(height: 20),
+          ],
           if (result != null) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -512,8 +633,8 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
               Sas4Table(
                 child: DataTable(
                   headingRowHeight: 40,
-                  dataRowMinHeight: 40,
-                  dataRowMaxHeight: 56,
+                  dataRowMinHeight: 54,
+                  dataRowMaxHeight: 64,
                   columnSpacing: 24,
                   columns: columns
                       .map((c) => DataColumn(label: AppText(c['label'])))

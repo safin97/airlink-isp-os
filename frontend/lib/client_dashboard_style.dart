@@ -62,9 +62,24 @@ ThemeData clientDashboardTheme() {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       contentPadding: const EdgeInsets.all(18),
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
+    chipTheme: ChipThemeData(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      selectedColor: clientCyan.withValues(alpha: .16),
+      backgroundColor: clientColor(0xff0c2035, 0xfff2f6fc),
+      side: BorderSide(color: clientColor(0xff355570, 0xffc4d6e7)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      labelStyle: TextStyle(
+        fontFamily: 'sans-serif',
+        color: scheme.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 52),
+        minimumSize: const Size(48, 56),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
     ),
@@ -84,7 +99,7 @@ class ClientGlass extends StatelessWidget {
   const ClientGlass({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(22),
+    this.padding = const EdgeInsets.all(20),
   });
   @override
   Widget build(BuildContext context) => ClipRRect(

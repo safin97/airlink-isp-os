@@ -5,8 +5,25 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
 import 'package:airlink_isp_os/main.dart';
+import 'package:airlink_isp_os/sas4_reports.dart';
 
 void main() {
+  test('activation chart excludes rollups and invalid counts', () {
+    final entries = sas4ActivationEntries([
+      {'period': '2026-12-01', 'profile': 'Home', 'activations': 12},
+      {'period': '2026-12-01', 'profile': 'Business', 'activations': '3'},
+      {'period': '2026-12-01', 'profile': 'Total', 'activations': 15},
+      {'period': 'Total', 'profile': 'Home', 'activations': 12},
+      {'period': 'Total', 'profile': 'Total', 'activations': 15},
+      {'period': '2026-12-02', 'profile': 'Home', 'activations': -1},
+      {'period': '2026-12-02', 'profile': 'Home', 'activations': 'NaN'},
+      {'profile': 'Home', 'activations': 100},
+    ]);
+    expect(entries.map((e) => e.count), [12, 3]);
+    expect(entries.first.label, '2026-12-01 · Home');
+    expect(sas4ActivationEntries([]), isEmpty);
+  });
+
   testWidgets(
     'ISP Card reports load, paginate and switch statistics and transfers',
     (tester) async {

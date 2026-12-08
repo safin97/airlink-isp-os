@@ -48,6 +48,47 @@ def login(client):
     return response, options
 
 
+@pytest.mark.parametrize('scheme,enabled,cookie,secure', [
+    ('http', False, portal.COOKIE, True),
+    ('http', True, portal.HTTP_COOKIE, False),
+    ('https', True, portal.COOKIE, True),
+])
+def test_http_opt_in_preserves_https_and_staff_cookies(client, owner, configured, monkeypatch,
+                                                      scheme, enabled, cookie, secure):
+    from dataclasses import replace
+    from airlink import api
+    from conftest import PASSWORD
+    settings = replace(portal.settings, secure_cookies=True, client_http_enabled=enabled)
+    monkeypatch.setattr(portal, 'settings', settings)
+    monkeypatch.setattr(api, 'settings', settings)
+    client.base_url = f'{scheme}://testserver'
+    response, _ = login(client)
+    header = response.headers['set-cookie']
+    assert header.startswith(cookie + '=')
+    assert ('; Secure' in header) is secure
+    assert 'HttpOnly' in header and 'SameSite=strict' in header and 'Path=/api/client' in header
+    if scheme == 'https' or enabled:
+        assert client.get('/api/client/account').status_code == 200
+        assert client.post('/api/client/logout', headers=HEADERS).status_code == 200
+        assert client.get('/api/client/account').status_code == 401
+    else:
+        assert client.get('/api/client/account').status_code == 401
+    staff = client.post('/api/auth/login', json={'username': 'owner', 'password': PASSWORD})
+    assert staff.status_code == 200
+    assert '; Secure' in staff.headers['set-cookie']
+
+
+def test_disabling_http_ignores_existing_http_cookie(client, owner, configured, monkeypatch):
+    from dataclasses import replace
+    monkeypatch.setattr(portal, 'settings', replace(portal.settings, secure_cookies=True, client_http_enabled=True))
+    # An older HTTPS cookie must not prevent a new HTTP session from working.
+    client.cookies.set(portal.COOKIE, 'previous-https-session', path='/api/client')
+    login(client)
+    assert client.get('/api/client/account').status_code == 200
+    monkeypatch.setattr(portal, 'settings', replace(portal.settings, client_http_enabled=False))
+    assert client.get('/api/client/account').status_code == 401
+
+
 def test_separate_session_cookie_no_staff_access_and_no_credentials_returned(client, owner, configured):
     response, _ = login(client)
     assert 'httponly' in response.headers['set-cookie'].lower()
@@ -150,7 +191,10 @@ def test_manual_recharge_is_card_only_and_bound_to_session(client, owner, config
     assert client.get('/api/client/account').status_code == 401
 
 
-def test_auto_login_ignores_untrusted_headers_and_binds_network_session(client, owner, configured, monkeypatch):
+@pytest.mark.parametrize('http_enabled', [False, True])
+def test_auto_login_ignores_untrusted_headers_and_binds_network_session(client, owner, configured, monkeypatch, http_enabled):
+    from dataclasses import replace
+    monkeypatch.setattr(portal, 'settings', replace(portal.settings, client_http_enabled=http_enabled))
     monkeypatch.setattr(portal, 'automatic_identity', lambda *a, **k: pytest.fail('Not a trusted subscriber IP'))
     assert client.post('/api/client/auto-login', headers={**HEADERS, 'X-Forwarded-For':'10.1.2.3', 'X-Real-IP':'10.1.2.3'}).json()['authenticated'] is False
     monkeypatch.setattr(portal, 'peer_ip', lambda request: ipaddress.ip_address('10.1.2.3'))
