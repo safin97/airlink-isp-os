@@ -267,7 +267,7 @@ class _ClientPortalSettingsState extends State<ClientPortalSettings> {
       if (!loaded && !busy)
         TextButton(onPressed: load, child: const AppText('Retry connection')),
       Link(
-        uri: Uri.base.resolve('/client'),
+        uri: Uri.base.resolve('/'),
         target: LinkTarget.blank,
         builder: (_, follow) => TextButton(
           onPressed: follow,

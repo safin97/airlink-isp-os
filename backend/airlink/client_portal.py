@@ -98,7 +98,7 @@ def peer_ip(request):
 
 
 def connection_check_data(config, ip):
-    enabled = bool(config.subscriber_networks)
+    enabled = bool(config.subscriber_networks) and not settings.client_phone_only
     matches = bool(ip and any(ip in ipaddress.ip_network(net) for net in config.subscriber_networks))
     reason = ('local_connection' if not ip or ip.is_loopback else
               'auto_login_disabled' if not enabled else
@@ -276,16 +276,20 @@ def login_options(request: Request, db=Depends(get_db)):
     challenge = str(uuid.uuid4())
     from .api import cache
     try:
-        with sas4.httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as remote:
-            options = ucp(remote, 'resources/config')['data']
-            required = sas4.flag(options.get('requires_captcha')) is True
-            captcha = ucp(remote, 'login/captcha/' + challenge)['data'] if required else None
+        captcha = None
+        if not (settings.client_phone_only and settings.client_phone_password):
+            with sas4.httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as remote:
+                options = ucp(remote, 'resources/config')['data']
+                required = sas4.flag(options.get('requires_captcha')) is True
+                captcha = ucp(remote, 'login/captcha/' + challenge)['data'] if required else None
         if captcha is not None and (not isinstance(captcha, str) or len(captcha) > 300000 or not captcha.startswith('data:image/')):
             raise sas4.SAS4Error('Invalid CAPTCHA')
         cache.set('client:challenge:' + challenge, config.version, ex=300)
     except (sas4.SAS4Error, sas4.httpx.HTTPError, RedisError):
         raise HTTPException(503, 'Customer sign-in is temporarily unavailable. Please try again.') from None
-    return {'challenge_id': challenge, 'captcha_image': captcha, 'auto_login': bool(config.subscriber_networks),
+    return {'challenge_id': challenge, 'captcha_image': captcha,
+            'auto_login': bool(config.subscriber_networks) and not settings.client_phone_only,
+            'phone_only': settings.client_phone_only,
             'shared_phone_password': bool(settings.client_phone_password),
             'prefill_phone_password': settings.client_phone_password == '123'}
 
@@ -316,6 +320,8 @@ def create_session(db, config, customer_id, username, response, request, token=N
 def login(data: CustomerLogin, request: Request, response: Response, db=Depends(get_db)):
     request_guard(request)
     rate(request, 'login', data.username or 'phone:' + data.phone)
+    if settings.client_phone_only and not data.phone:
+        raise HTTPException(401, 'Sign in with your phone number.')
     config, actor = configured(db)
     from .api import cache
     try:
@@ -367,6 +373,8 @@ def login(data: CustomerLogin, request: Request, response: Response, db=Depends(
 def auto_login(request: Request, response: Response, db=Depends(get_db)):
     request_guard(request)
     rate(request, 'auto')
+    if settings.client_phone_only:
+        return {'authenticated': False, 'reason': 'phone_login_required'}
     config, actor = configured(db)
     ip = peer_ip(request)
 

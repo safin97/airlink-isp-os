@@ -24,6 +24,7 @@ from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
 from . import system_terminal, remote_ssh
+from . import analytics_cache
 from . import sas4_export
 from .models import DeviceTelemetrySnapshot
 from .customer_probes import service as customer_probe_service
@@ -235,16 +236,25 @@ def check_device(db, user, device_id):
     return obj
 
 
-def refresh_cookie(response, value):
-    response.set_cookie("airlink_refresh", value, httponly=True, secure=settings.secure_cookies,
+def auth_cookie(request=None):
+    # Keep HTTPS cookies Secure; HTTP opt-in uses a separate name so an existing
+    # Secure cookie cannot prevent the browser from saving its HTTP counterpart.
+    if request is not None and settings.dashboard_http_enabled and request.url.scheme == 'http':
+        return 'airlink_refresh_http', False
+    return 'airlink_refresh', settings.secure_cookies
+
+
+def refresh_cookie(response, value, request=None):
+    name, secure = auth_cookie(request)
+    response.set_cookie(name, value, httponly=True, secure=secure,
                         samesite="strict", path="/api/auth", max_age=7 * 86400)
 
 
-def session_response(db, user, response):
+def session_response(db, user, response, request=None):
     session = LoginSession(user_id=user.id, expires_at=now() + timedelta(days=7))
     db.add(session)
     db.flush()
-    refresh_cookie(response, issue_refresh(db, session))
+    refresh_cookie(response, issue_refresh(db, session), request)
     commit(db, user, "auth.login")
     return {"access_token": access_token(user, session), "expires_in": settings.access_seconds, "user": public(user)}
 
@@ -292,14 +302,14 @@ def login(data: Login, request: Request, response: Response, db=Depends(get_db))
         raise HTTPException(401, "Invalid username or password")
     if hasher.check_needs_rehash(user.password_hash):
         user.password_hash = hasher.hash(data.password)
-    return session_response(db, user, response)
+    return session_response(db, user, response, request)
 
 
 @app.post("/api/auth/refresh")
 def refresh(request: Request, response: Response, db=Depends(get_db)):
     if request.headers.get("X-AirLink-Request") != "1":
         raise HTTPException(403, "Same-origin request header required")
-    raw = request.cookies.get("airlink_refresh", "")
+    raw = request.cookies.get(auth_cookie(request)[0], "")
     token = db.scalar(select(RefreshToken).where(RefreshToken.digest == digest(raw)).with_for_update())
     if not token:
         raise HTTPException(401, "Session expired")
@@ -312,7 +322,7 @@ def refresh(request: Request, response: Response, db=Depends(get_db)):
     if session.revoked or aware(session.expires_at) <= now() or not user.active:
         raise HTTPException(401, "Session expired")
     token.consumed = True
-    refresh_cookie(response, issue_refresh(db, session))
+    refresh_cookie(response, issue_refresh(db, session), request)
     db.commit()
     return {"access_token": access_token(user, session), "expires_in": settings.access_seconds, "user": public(user)}
 
@@ -323,7 +333,8 @@ def logout(request: Request, response: Response, credentials=Depends(bearer), us
                         audience="airlink-dashboard", issuer="airlink")
     session = get(db, LoginSession, claims["sid"])
     session.revoked = True
-    response.delete_cookie("airlink_refresh", path="/api/auth")
+    cookie_name, secure = auth_cookie(request)
+    response.delete_cookie(cookie_name, path="/api/auth", secure=secure, httponly=True, samesite='strict')
     commit(db, user, "auth.logout")
     return {"ok": True}
 
@@ -1183,23 +1194,49 @@ def summary(db, user):
     ids = [d.id for d in inventory]
     online = sum(effective_status(d) == "online" for d in inventory)
     offline = len(inventory) - online
-    # Aggregate in SQL: live clients must not load a day of metrics into memory.
-    icmp = Metric.values['icmp_up'].as_boolean()
-    sample_count, observations, successes = db.execute(select(func.count(Metric.id), func.count(icmp),
-        func.sum(case((icmp.is_(True), 1), else_=0))).where(Metric.device_id.in_(ids),
-        Metric.collected_at >= now() - timedelta(hours=24))).one()
+    cached = analytics_cache.availability(cache, ids)
+    analytics_as_of = None
+    if cached is not None:
+        observations, successes, analytics_as_of = cached
+    else:
+        # Authoritative fallback when analytics is unavailable or stale.
+        icmp = Metric.values['icmp_up'].as_boolean()
+        sample_count, observations, successes = db.execute(select(func.count(Metric.id), func.count(icmp),
+            func.sum(case((icmp.is_(True), 1), else_=0))).where(Metric.device_id.in_(ids),
+            Metric.collected_at >= now() - timedelta(hours=24))).one()
     return {"towers": db.scalar(select(func.count()).select_from(Tower).where(Tower.id.in_(tower_ids(db, user)))),
             "sectors": db.scalar(sectors_query(db, user).with_only_columns(func.count(), maintain_column_froms=True)),
             "devices": len(ids), "online": online, "offline": offline,
             "connected_clients": None,
             "active_alerts": db.scalar(select(func.count()).select_from(Alert).where(Alert.device_id.in_(ids), Alert.resolved_at.is_(None))),
             "availability_24h": round(100 * (successes or 0) / observations, 2) if observations else None,
-            "sample_count": observations, "observed_at": now(), "system": system_stats_service.read()}
+            "sample_count": observations, "analytics_as_of": analytics_as_of,
+            "observed_at": now(), "system": system_stats_service.read()}
 
 
 @app.get("/api/dashboard")
 def dashboard(user=Depends(current_user), db=Depends(get_db)):
     return summary(db, user)
+
+
+@app.get("/api/analytics")
+def analytics(device_id: Optional[str] = None, user=Depends(current_user), db=Depends(get_db)):
+    section_access.require_any(user, ('monitoring', 'dashboard', 'noc', 'reports'), db)
+    query = devices_query(db, user)
+    if device_id:
+        check_device(db, user, device_id)
+        query = query.where(Device.id == device_id)
+    ids = list(db.scalars(query.with_only_columns(Device.id)))
+    snapshot = analytics_cache.read(cache, ids)
+    if snapshot is None:
+        raise HTTPException(503, "Analytics warming up or unavailable; raw metrics remain available")
+    meta, devices = snapshot
+    return {**meta, 'devices': devices}
+
+
+@app.get("/api/system/acceleration")
+def acceleration(user=Depends(settings_access)):
+    return analytics_cache.status(cache)
 
 
 @app.get("/api/links")
@@ -1226,12 +1263,19 @@ def report(user=Depends(current_user), db=Depends(get_db)):
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["device_id", "device_name", "samples_24h", "availability_percent"])
-    for device in db.scalars(devices_query(db, user)):
-        rows = db.scalars(select(Metric).where(Metric.device_id == device.id, Metric.collected_at >= now() - timedelta(hours=24)))
-        values = [m.values["icmp_up"] for m in rows if "icmp_up" in m.values]
+    inventory = list(db.scalars(devices_query(db, user)))
+    snapshot = analytics_cache.read(cache, [d.id for d in inventory])
+    for device in inventory:
+        if snapshot is not None:
+            data = snapshot[1][device.id]
+            observations, successes = data['observations'], data['successes']
+        else:
+            rows = db.scalars(select(Metric).where(Metric.device_id == device.id, Metric.collected_at >= now() - timedelta(hours=24)))
+            values = [m.values["icmp_up"] for m in rows if isinstance(m.values.get("icmp_up"), bool)]
+            observations, successes = len(values), sum(values)
         # Prevent formula execution in spreadsheets.
         name = "'" + device.name if device.name[:1] in "=+-@\t\r" else device.name
-        writer.writerow([device.id, name, len(values), round(100 * sum(values) / len(values), 2) if values else ""])
+        writer.writerow([device.id, name, observations, round(100 * successes / observations, 2) if observations else ""])
     return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=airlink-availability.csv"})
 
 
@@ -1397,12 +1441,23 @@ from . import telegram
 app.include_router(telegram.router)
 
 
-@app.get('/client', include_in_schema=False)
-@app.get('/client/', include_in_schema=False)
-def client_page():
+@app.get('/', include_in_schema=False)
+@app.get('/airlink', include_in_schema=False)
+def web_page():
     from pathlib import Path
     from fastapi.responses import FileResponse
     path = Path(__file__).resolve().parents[2] / 'frontend/build/web/index.html'
     if not path.is_file():
-        raise HTTPException(503, 'Client portal web build is unavailable')
+        raise HTTPException(503, 'AirLink web build is unavailable')
     return FileResponse(path, media_type='text/html')
+
+
+@app.get('/client', include_in_schema=False)
+@app.get('/client/', include_in_schema=False)
+@app.get('/airlink/', include_in_schema=False)
+def canonical_web_page(request: Request):
+    from fastapi.responses import RedirectResponse
+    target = '/airlink' if request.url.path == '/airlink/' else '/'
+    if request.url.query:
+        target += '?' + request.url.query
+    return RedirectResponse(target, status_code=302)

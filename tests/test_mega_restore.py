@@ -37,7 +37,9 @@ def recovery(tmp_path, monkeypatch, owner):
     monkeypatch.setattr(mega, 'binary', lambda: '/usr/bin/rclone')
     monkeypatch.setattr(mega, 'backend_available', lambda: bool(mega.binary()))
     monkeypatch.setattr(mega, 'check_connection', lambda *args: None)
-    monkeypatch.setattr(mega.time, 'sleep', lambda _: None)
+    # Patch only MEGA's transfer delay; replacing time.sleep globally makes
+    # the worker wait helper spin and can starve recovery under release load.
+    monkeypatch.setattr(mega, 'time', SimpleNamespace(sleep=lambda _: None))
     connect(service)
     archive = tmp_path/'backup.tar'
     local_backup.archive(archive)
@@ -232,11 +234,14 @@ def test_appliance_restore_runs_migrations_and_rolls_back_on_failure(tmp_path, m
     script(backup_script, 'echo safety-created >> "$RESTORE_TEST_LOG"\nprintf "%s\\n" "$RESTORE_TEST_SAFETY"\n')
     migration_script = tmp_path/'migrate.sh'
     script(migration_script, 'echo migrated >> "$RESTORE_TEST_LOG"\nexit '+('1' if migration_fails else '0')+'\n')
+    invalidate_script = tmp_path/'invalidate.sh'
+    script(invalidate_script, 'echo analytics-cleared >> "$RESTORE_TEST_LOG"\n')
     restore_script = tmp_path/'restore.sh'
     restore_script.write_text((project/'os/recovery/restore.sh').read_text()
         .replace('/var/backups/airlink', str(backups))
         .replace('/opt/airlink/os/recovery/backup.sh', str(backup_script))
         .replace('/opt/airlink/deployment/migrate.sh', str(migration_script))
+        .replace('/opt/airlink/deployment/invalidate-analytics.sh', str(invalidate_script))
         .replace('/bin/bash /opt/airlink/deployment/health.sh', 'true'))
     log = tmp_path/'operations'
     result = subprocess.run(['bash', str(restore_script), str(selected), 'RESTORE'], capture_output=True,
@@ -244,6 +249,7 @@ def test_appliance_restore_runs_migrations_and_rolls_back_on_failure(tmp_path, m
              'RESTORE_TEST_LOG': str(log), 'RESTORE_TEST_SAFETY': str(safety)})
     assert result.returncode == (1 if migration_fails else 0), result.stderr
     events = log.read_text().splitlines()
-    assert events[:4] == ['stop airlink-api airlink-monitor airlink-alerts', 'safety-created', 'selected database', 'migrated']
-    assert events[4] == ('original database' if migration_fails else 'sessions-cleared')
-    assert events[-1] == 'start airlink-api airlink-monitor airlink-alerts'
+    assert events[:5] == ['stop airlink-api airlink-monitor airlink-alerts airlink-analytics',
+        'analytics-cleared', 'safety-created', 'selected database', 'migrated']
+    assert events[5] == ('original database' if migration_fails else 'sessions-cleared')
+    assert events[-1] == 'start airlink-api airlink-monitor airlink-alerts airlink-analytics'

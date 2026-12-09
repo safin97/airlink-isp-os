@@ -44,6 +44,6 @@ if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_database WHERE datname='
 fi
 /bin/bash /opt/airlink/deployment/migrate.sh
 nginx -t
-systemctl enable postgresql redis-server nginx NetworkManager nftables airlink-api airlink-monitor airlink-alerts airlink-controller airlink-console airlink-health.timer airlink-https.service
+systemctl enable postgresql redis-server nginx NetworkManager nftables airlink-api airlink-monitor airlink-analytics airlink-alerts airlink-controller airlink-console airlink-health.timer airlink-https.service
 pg_ctlcluster --skip-systemctl-redirect "$pgversion" "$pgname" stop
 touch /etc/airlink/provisioned

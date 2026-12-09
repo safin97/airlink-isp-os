@@ -1,0 +1,6 @@
+# Optional isolated accelerator runtime; compatible with the appliance's 550 driver.
+numpy==2.2.6
+cupy-cuda12x==13.6.0
+fastrlock==0.8.4
+nvidia-cuda-runtime-cu12==12.4.127
+nvidia-cuda-nvrtc-cu12==12.4.127

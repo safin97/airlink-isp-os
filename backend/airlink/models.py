@@ -413,7 +413,8 @@ class Metric(Base):
     device_id = Column(String(36), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
     collected_at = Column(DateTime(timezone=True), default=now, nullable=False)
     values = Column(JSON, nullable=False)
-    __table_args__ = (Index("ix_metrics_device_time", "device_id", "collected_at"),)
+    __table_args__ = (Index("ix_metrics_device_time", "device_id", "collected_at"),
+                     Index("ix_metrics_collected_at", "collected_at"),)
 
 
 class DeviceTelemetrySnapshot(Base):

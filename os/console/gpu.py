@@ -135,12 +135,20 @@ def detect(pci_root=None, name_lookup=None):
         gpu['name'] = (name[:200] if has_model(name) else
                        models.get((gpu['vendor_id'], gpu['device_id']), gpu['name']))
     if any(gpu['vendor_id'] == '0x10de' for gpu in devices):
+        processes = {}
+        for row in csv.reader(command(['nvidia-smi',
+                '--query-compute-apps=gpu_bus_id,pid,process_name,used_memory',
+                '--format=csv,noheader,nounits']).splitlines()):
+            if len(row) == 4 and address(row[0]) and row[1].strip().isdigit():
+                processes.setdefault(address(row[0]), []).append({
+                    'pid': int(row[1]), 'name': Path(row[2].strip()).name[:80],
+                    'memory_mib': number(row[3])})
         output = command(['nvidia-smi',
-            '--query-gpu=pci.bus_id,name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu',
+            '--query-gpu=pci.bus_id,name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw',
             '--format=csv,noheader,nounits'])
         readings = {}
         for row in csv.reader(output.splitlines()):
-            if len(row) == 7 and address(row[0]):
+            if len(row) in (7, 8) and address(row[0]):
                 readings[address(row[0])] = row
         for gpu in devices:
             row = readings.get(gpu['pci_address'])
@@ -150,7 +158,8 @@ def detect(pci_root=None, name_lookup=None):
                        driver_version=row[2].strip()[:80],
                        status='ready', memory_total_mib=number(row[3]),
                        memory_used_mib=number(row[4]), utilization_percent=number(row[5]),
-                       temperature_c=number(row[6]))
+                       temperature_c=number(row[6]), power_watts=number(row[7]) if len(row) == 8 else None,
+                       compute_processes=processes.get(gpu['pci_address'], []))
     return devices
 
 

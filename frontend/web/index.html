@@ -48,6 +48,10 @@
     <span>Loading your network dashboard…</span>
   </div>
   <script>
+    if (['/', '/client', '/client/'].includes(window.location.pathname)) {
+      document.title = 'AirLink Client Portal';
+      document.querySelector('#airlink-loading span').textContent = 'Loading your AirLink account…';
+    }
     window.addEventListener('flutter-first-frame', function () {
       document.getElementById('airlink-loading')?.remove();
     });

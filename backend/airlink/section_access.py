@@ -220,7 +220,7 @@ def enforce_request(user, method, path, body=None):
         return require(('deye',))
     if path == '/api/updates' or path.startswith('/api/updates/') or path == '/api/system/restart':
         return require(('software_updates',))
-    if path in ('/api/system', '/api/diagnostics', '/api/network', '/api/audit', '/api/snmp-profiles') or path.startswith('/api/network/'):
+    if path in ('/api/system', '/api/system/acceleration', '/api/diagnostics', '/api/network', '/api/audit', '/api/snmp-profiles') or path.startswith('/api/network/'):
         return require(('settings',))
     if path == '/api/payments/gateways' or path.startswith('/api/payments/gateways/'):
         return require(('settings', 'isp_card'))
@@ -237,6 +237,8 @@ def enforce_request(user, method, path, body=None):
         return require(('isp_card',))
     if path.startswith('/api/reports/'):
         return require(('reports',))
+    if path == '/api/analytics':
+        return require(('monitoring', 'dashboard', 'noc', 'reports'))
     if path == '/api/towers-api-profiles' or path.startswith('/api/towers-api-profiles/'):
         return require(('towers',))
     if path.startswith('/api/devices/') and path.endswith('/login') and method == 'POST':

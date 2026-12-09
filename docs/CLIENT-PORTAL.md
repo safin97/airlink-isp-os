@@ -1,6 +1,6 @@
 # Client recharge portal
 
-Open `/client` on the same AirLink website. The standalone page contains customer sign-in, current service details, recharge by card PIN, and FIB Bank checkout. It has no staff navigation or manager-balance option. The local URL is http://127.0.0.1:18080/client.
+Open `/` on the AirLink website for the client portal. The staff dashboard is at `/airlink`; old `/client` links redirect to `/`. The standalone page contains customer sign-in, current service details, recharge by card PIN, and FIB Bank checkout. It has no staff navigation or manager-balance option. The local URL is http://127.0.0.1:18080/.
 
 After sign-in, customers see their username, first name, last name, phone number, service profile, recharge cost and expiry from SAS4. Missing values display as `—`. The initial cost is the customer service price; selecting FIB shows the selected SAS4 card value in IQD, and an existing payment shows its recorded amount.
 
@@ -26,11 +26,20 @@ This mode grants access to anyone who knows a saved phone number and the shared 
 
 Shared-mode sessions store an encrypted local proof rather than a SAS4 token. The account identity and phone are checked on every request. Changing or removing the server setting invalidates these sessions, as do customer disablement, phone changes, logout, expiry and portal-settings changes. No schema change or upstream password reset is required.
 
+For the fixed-code, phone-only form, set `AIRLINK_CLIENT_PHONE_PASSWORD=123` and
+`AIRLINK_CLIENT_PHONE_ONLY=true` in the appliance environment. The form submits
+`123` automatically; customers enter only their phone number. Phone-only mode
+rejects new username logins and IP-based automatic sign-ins. Existing valid
+sessions remain usable. Staff authentication and SAS4/PPPoE passwords are unchanged.
+The local live preview reads the same code from `.local/client-portal-phone-password`
+and the `true` flag from `.local/client-portal-phone-only`; both are ignored private
+operator configuration, not published application defaults.
+
 ## Network setup
 
 ### Optional HTTP client access
 
-The default deployment redirects HTTP to HTTPS. An operator who explicitly wants unencrypted customer access can enable `http://SERVER/client` while keeping staff APIs on HTTPS. Browsers will still label HTTP as **Not Secure**. Customer credentials, session cookies and account/recharge requests are unencrypted on this connection. This does not fix a PPPoE source-IP mismatch or change the automatic-login checks.
+The default deployment redirects HTTP to HTTPS. An operator who explicitly wants unencrypted customer access can enable `http://SERVER/` while keeping staff APIs on HTTPS. Browsers will still label HTTP as **Not Secure**. Customer credentials, session cookies and account/recharge requests are unencrypted on this connection. This does not fix a PPPoE source-IP mismatch or change the automatic-login checks.
 
 Deploy the updated backend and deployment files to the live Linux appliance first, then run on that appliance (not the MikroTik or Mac):
 
@@ -42,13 +51,28 @@ The helper backs up the existing Nginx configuration and environment under `/var
 
 HTTP sessions use a separate HttpOnly, SameSite=Strict cookie scoped to `/api/client`, so an existing Secure HTTPS cookie cannot prevent HTTP sign-in. HTTPS client sessions retain their Secure cookie in production. Do not set `AIRLINK_SECURE_COOKIES=false` for this feature; it also affects staff sessions. The build must use the normal same-origin API base (`API_BASE` empty).
 
-Verify `http://SERVER/client`, sign-in and account loading from a browser. Confirm an HTTP request to `/api/auth/login` returns 403 and the staff HTTPS dashboard still works. Existing cached redirects or a browser's HTTPS-only mode may require entering the complete HTTP URL in a fresh browser session. Revert with:
+Verify `http://SERVER/`, sign-in and account loading from a browser. Confirm an HTTP request to `/api/auth/login` returns 403 and the staff HTTPS dashboard still works. Existing cached redirects or a browser's HTTPS-only mode may require entering the complete HTTP URL in a fresh browser session. Revert with:
 
 ```sh
 sudo python3 /opt/airlink/deployment/enable_client_http.py --disable
 ```
 
 Disabling restores HTTPS redirects and stops accepting the HTTP session cookie. This helper is not automatically applied by application updates.
+
+To explicitly enable both the staff dashboard at `http://SERVER/airlink` and the client
+portal at `http://SERVER/`, deploy the updated backend and run:
+
+```sh
+sudo python3 /opt/airlink/deployment/enable_client_http.py --dashboard
+```
+
+This also proxies staff APIs and live WebSocket updates over HTTP and sets
+`AIRLINK_DASHBOARD_HTTP_ENABLED=true`. Staff credentials and sessions are then
+unencrypted on HTTP. HTTPS remains available with Secure cookies; HTTP staff
+refresh sessions use the separate `airlink_refresh_http` cookie. Authentication,
+permissions, HttpOnly and SameSite protections remain enforced. `--disable`
+restores HTTPS redirects for both pages. Running without `--dashboard` selects
+the client-only HTTP mode again.
 
 The local Mac preview listens only on loopback; it is not publicly hosted. For customers to reach the page, run AirLink on a reachable server using the existing HTTPS Nginx deployment and route both ISP and public traffic to that server.
 

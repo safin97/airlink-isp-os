@@ -3,6 +3,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:airlink_isp_os/system_performance.dart';
 
 void main() {
+  testWidgets('analytics reports measured CUDA work and CPU fallback', (
+    tester,
+  ) async {
+    Future<void> show(String backend) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SystemPerformance(
+              data: {
+                'acceleration': {
+                  'status': 'ready',
+                  'backend': backend,
+                  'cuda_available': backend == 'cuda',
+                  'resident_bytes': backend == 'cuda' ? 18350080 : 0,
+                  'memory_limit_bytes': 1073741824,
+                  'rows': 327000,
+                  'rows_per_second': 100000000,
+                  'compute_ms': 3.27,
+                  'kernel_ms': backend == 'cuda' ? 1.0 : null,
+                  'cycle_ms': 280,
+                  if (backend == 'cpu')
+                    'fallback_reason': 'CUDA device unavailable',
+                },
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await show('cuda');
+    expect(find.text('NVIDIA CUDA'), findsOneWidget);
+    expect(find.text('Resident GPU data: 17.5 MiB'), findsOneWidget);
+    expect(find.text('VRAM limit: 1.0 GiB'), findsOneWidget);
+    expect(find.text('CUDA: Ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await show('cpu');
+    expect(find.text('NVIDIA CUDA'), findsNothing);
+    expect(find.text('CUDA device unavailable'), findsOneWidget);
+    expect(find.text('CUDA kernels: Unavailable'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('PC performance includes latency without network traffic cards', (
     tester,
   ) async {

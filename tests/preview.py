@@ -38,6 +38,9 @@ os.environ['AIRLINK_SECURE_COOKIES']='false'
 phone_password_file = ROOT/'.local/client-portal-phone-password'
 if args.live and phone_password_file.is_file():
     os.environ.setdefault('AIRLINK_CLIENT_PHONE_PASSWORD', phone_password_file.read_text().strip())
+phone_only_file = ROOT/'.local/client-portal-phone-only'
+if args.live and phone_only_file.is_file():
+    os.environ.setdefault('AIRLINK_CLIENT_PHONE_ONLY', phone_only_file.read_text().strip())
 from airlink import api
 from airlink.db import Base,engine,SessionLocal
 from airlink.models import (Role, User, Initialization, SAS4UserConnection,

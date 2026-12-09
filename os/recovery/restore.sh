@@ -17,11 +17,13 @@ flock -n "$AIRLINK_MAINTENANCE_FD" || { echo 'An update or backup is running. Re
 restart_on_exit() {
   result=$?
   trap - EXIT
-  systemctl start airlink-api airlink-monitor airlink-alerts || result=1
+  systemctl start airlink-api airlink-monitor airlink-alerts airlink-analytics || result=1
   exit "$result"
 }
 trap restart_on_exit EXIT
-systemctl stop airlink-api airlink-monitor airlink-alerts
+systemctl stop airlink-api airlink-monitor airlink-alerts airlink-analytics
+# Discard derived snapshots before replacing their authoritative source.
+/bin/bash /opt/airlink/deployment/invalidate-analytics.sh
 safety_backup=$(/bin/bash /opt/airlink/os/recovery/backup.sh)
 printf 'Safety backup: %s\n' "$safety_backup"
 runuser -u postgres -- pg_restore --clean --if-exists --exit-on-error --single-transaction -d airlink < "$backup_dir/database.dump"
@@ -34,6 +36,6 @@ if ! /bin/bash /opt/airlink/deployment/migrate.sh; then
 fi
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d airlink -c 'BEGIN; DELETE FROM refresh_tokens; DELETE FROM login_sessions; COMMIT;'
 # Secrets and network files are restored only after local review; never silently overwrite connectivity.
-systemctl start airlink-api airlink-monitor airlink-alerts
+systemctl start airlink-api airlink-monitor airlink-alerts airlink-analytics
 trap - EXIT
 /bin/bash /opt/airlink/deployment/health.sh

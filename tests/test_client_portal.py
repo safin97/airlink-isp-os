@@ -592,3 +592,24 @@ def test_only_the_explicit_fixed_123_code_is_prefilled(client, owner, configured
     assert options['prefill_phone_password'] is prefill
     assert options['shared_phone_password'] is bool(value)
     assert value not in options.values()
+
+
+def test_phone_only_mode_requires_phone_and_fixed_code_without_username_or_ip_login(
+        client, owner, configured, monkeypatch, shared_phone_password):
+    from dataclasses import replace
+    monkeypatch.setattr(portal, 'settings', replace(shared_phone_password, client_phone_only=True))
+    phone_directory(monkeypatch, [{'id':7, 'username':'subscriber', 'phone':'07500000000'}])
+    monkeypatch.setattr(portal, 'ucp', lambda *a, **kw: pytest.fail('Phone-only mode must not use native UCP login or CAPTCHA'))
+    monkeypatch.setattr(portal, 'automatic_identity', lambda *a, **kw: pytest.fail('IP identification is disabled'))
+    options = client.get('/api/client/login-options').json()
+    assert options['phone_only'] and options['prefill_phone_password']
+    assert options['auto_login'] is False and options['captcha_image'] is None
+    assert client.post('/api/client/auto-login', headers=HEADERS).json() == {
+        'authenticated':False, 'reason':'phone_login_required'}
+    assert client.post('/api/client/login', headers=HEADERS, json={
+        'username':'subscriber', 'password':'PPPOE-PASSWORD', 'challenge_id':options['challenge_id']}).status_code == 401
+    assert client.post('/api/client/login', headers=HEADERS, json={
+        'phone':'07500000000', 'password':'wrong', 'challenge_id':options['challenge_id']}).status_code == 401
+    assert shared_phone_login(client).status_code == 200
+    assert client.get('/api/client/account').json()['username'] == 'subscriber'
+    assert client.get('/api/auth/me').status_code == 401

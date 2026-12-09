@@ -312,12 +312,12 @@ def install():
             raise
         atomic(ROOT / "state.json", {"status": "installing", "version": meta["version"], "started": time.time()})
         try:
-            subprocess.run(["systemctl", "stop", "airlink-api", "airlink-monitor", "airlink-alerts"], check=True)
+            subprocess.run(["systemctl", "stop", "airlink-api", "airlink-monitor", "airlink-alerts", "airlink-analytics"], check=True)
             subprocess.run(["/bin/bash", "/opt/airlink/os/recovery/backup.sh"], check=True)
             subprocess.run(["dpkg", "--install", str(ROOT / "package.deb")], check=True)
             subprocess.run(["/bin/bash", "/opt/airlink/deployment/migrate.sh"], check=True)
             subprocess.run(["systemctl", "daemon-reload"], check=True)
-            subprocess.run(["systemctl", "start", "airlink-api", "airlink-monitor", "airlink-alerts"], check=True)
+            subprocess.run(["systemctl", "start", "airlink-api", "airlink-monitor", "airlink-alerts", "airlink-analytics"], check=True)
             health_check()
             atomic(ROOT / "installed.json", meta)
             atomic(ROOT / "state.json", {"status": "installed", "version": meta["version"], "finished": time.time(), "reboot_required": meta["reboot_required"]})

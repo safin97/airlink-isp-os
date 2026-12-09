@@ -22,6 +22,7 @@ COPY backend/requirements.lock /tmp/requirements.lock
 RUN python3 -m venv /opt/airlink/venv && /opt/airlink/venv/bin/pip install --no-cache-dir -r /tmp/requirements.lock
 # Debian's rclone build omits MEGA. Bundle the checksum-pinned upstream build instead.
 COPY scripts/install-backup-transfer.py /tmp/install-backup-transfer.py
+COPY scripts/benchmark-analytics.py /opt/airlink/scripts/benchmark-analytics.py
 RUN python3 /tmp/install-backup-transfer.py --output /opt/airlink/tools && \
     rm /tmp/install-backup-transfer.py
 COPY backend /opt/airlink/backend
@@ -29,6 +30,7 @@ COPY database /opt/airlink/database
 COPY monitoring /opt/airlink/monitoring
 COPY os /opt/airlink/os
 COPY deployment /opt/airlink/deployment
+RUN bash /opt/airlink/deployment/prepare-cuda.sh
 COPY docs /opt/airlink/docs
 COPY tests/guest_install.py /opt/airlink/tests/guest_install.py
 COPY frontend/build/web /opt/airlink/frontend/build/web
@@ -42,7 +44,7 @@ RUN cp /opt/airlink/deployment/systemd/* /etc/systemd/system/ && \
     printf '[main]\nplugins=keyfile\n[ifupdown]\nmanaged=true\n' > /etc/NetworkManager/NetworkManager.conf && \
     mkdir -p /etc/network && printf 'auto lo\niface lo inet loopback\n' > /etc/network/interfaces && \
     sed -i "s/^#*listen_addresses =.*/listen_addresses = ''/" /etc/postgresql/*/main/postgresql.conf && \
-    systemctl enable NetworkManager nftables postgresql redis-server nginx airlink-api airlink-monitor airlink-alerts airlink-controller airlink-console airlink-live-init airlink-installer airlink-qa airlink-health.timer airlink-https.service && \
+    systemctl enable NetworkManager nftables postgresql redis-server nginx airlink-api airlink-monitor airlink-analytics airlink-alerts airlink-controller airlink-console airlink-live-init airlink-installer airlink-qa airlink-health.timer airlink-https.service && \
     chmod +x /opt/airlink/os/build/graphical-session.sh && systemctl mask getty@tty1.service live-config.service && \
     version=$(PYTHONPATH=/opt/airlink/backend /opt/airlink/venv/bin/python -c 'from airlink import __version__; print(__version__)') && \
     printf 'NAME="AirLink ISP OS"\nID=airlink\nID_LIKE=debian\nPRETTY_NAME="AirLink ISP OS %s"\nVERSION_ID="%s"\n' "$version" "$version" > /etc/os-release && \

@@ -16,6 +16,10 @@ from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 SUBJECT = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'airlink.local'),
                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'AirLink ISP OS')])
 
+PORTAL_ROUTES = ('    location = /client { return 302 /$is_args$args; }\n'
+                 '    location = /client/ { return 302 /$is_args$args; }\n'
+                 '    location = /airlink/ { return 302 /airlink$is_args$args; }\n')
+
 
 def local_addresses():
     addresses = {'127.0.0.1', '::1'}
@@ -93,6 +97,33 @@ def refresh_web_config(path):
     header = '    add_header Cache-Control "no-cache, max-age=0, must-revalidate" always;\n'
     if 'root /opt/airlink/frontend/build/web;' in source and 'add_header Cache-Control' not in source:
         source = source.replace('    root /opt/airlink/frontend/build/web;', header + '    root /opt/airlink/frontend/build/web;', 1)
+    if 'root /opt/airlink/frontend/build/web;' in source:
+        # Only upgrade the stock static locations. API responses and custom
+        # locations retain their operator-defined compression/cache policy.
+        for files in ('$uri $uri/ /index.html', '$uri =404'):
+            old = '    location / { try_files ' + files + '; }'
+            new = ('    location / {\n'
+                   '        try_files ' + files + ';\n'
+                   '        gzip on;\n'
+                   '        gzip_comp_level 5;\n'
+                   '        gzip_min_length 1024;\n'
+                   '        gzip_vary on;\n'
+                   '        gzip_proxied any;\n'
+                   '        gzip_types application/javascript application/wasm text/css application/json image/svg+xml font/ttf application/octet-stream;\n'
+                   '    }')
+            source = source.replace(old, new)
+            if files == '$uri $uri/ /index.html':
+                source = source.replace(PORTAL_ROUTES + new, new)
+                source = source.replace(new, PORTAL_ROUTES + new)
+        source = source.replace(
+            '    location = / { return 302 /client; }\n'
+            '    location = /client { try_files /index.html =404; }\n'
+            '    location = /client/ { return 302 /client; }\n',
+            '    location = / { try_files /index.html =404; }\n'
+            '    location = /client { return 302 /$is_args$args; }\n'
+            '    location = /client/ { return 302 /$is_args$args; }\n'
+            '    location = /airlink { return 302 https://$host/airlink$is_args$args; }\n'
+            '    location = /airlink/ { return 302 https://$host/airlink$is_args$args; }\n')
     if source == original:
         return False
     atomic(path, source.encode(), 0o644)

@@ -14,6 +14,12 @@ from functools import lru_cache
 
 import psutil
 from .connection_latency import service as latency_service
+from . import analytics_cache
+from .config import settings
+from redis import Redis
+
+analytics_redis = Redis.from_url(settings.redis_url, decode_responses=True,
+    socket_connect_timeout=0.2, socket_timeout=0.2)
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +148,7 @@ class SystemStats:
             'disk_read_bytes_sec': rate(disk.read_bytes if disk else None, old_disk.read_bytes if old_disk else None, elapsed),
             'disk_write_bytes_sec': rate(disk.write_bytes if disk else None, old_disk.write_bytes if old_disk else None, elapsed),
             'network': interfaces, 'gpus': gpus,
+            'acceleration': analytics_cache.status(analytics_redis),
             'uptime_seconds': optional(lambda: max(0, time.time() - psutil.boot_time()))}
         self.previous = {'stamp': stamp, 'disk': disk, 'network': network}
         with self.lock:

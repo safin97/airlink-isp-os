@@ -1,0 +1,33 @@
+[Unit]
+Description=AirLink resident CUDA and CPU network analytics
+After=postgresql.service redis-server.service airlink-live-init.service
+Requires=postgresql.service redis-server.service
+ConditionPathExists=/etc/airlink/provisioned
+[Service]
+User=airlink
+Group=airlink
+WorkingDirectory=/opt/airlink
+EnvironmentFile=/etc/airlink/airlink.env
+Environment=AIRLINK_ANALYTICS_BACKEND=auto
+Environment=CUPY_CACHE_DIR=/var/cache/airlink-cuda
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+EnvironmentFile=-/etc/airlink/analytics.env
+ExecStart=/bin/sh /opt/airlink/deployment/run-analytics.sh
+Restart=always
+RestartSec=15
+Nice=10
+CPUQuota=200%
+MemoryMax=2G
+TasksMax=64
+CacheDirectory=airlink-cuda
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+UMask=0077
+[Install]
+WantedBy=multi-user.target

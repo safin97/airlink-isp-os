@@ -58,3 +58,72 @@ def test_old_google_callback_removed_without_changing_main_proxy(tmp_path):
     assert 'google-drive' not in path.read_text()
     assert 'location /api/ { proxy_pass http://127.0.0.1:8000; }' in path.read_text()
     assert not https.refresh_web_config(path)
+
+
+def test_static_compression_migrates_stock_config_without_changing_api(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    expected = (root / 'deployment/nginx.conf').read_text()
+    start = expected.index('    location / {')
+    end = expected.index('    location /api/ {', start)
+    legacy = expected[:start] + '    location / { try_files $uri $uri/ /index.html; }\n' + expected[end:]
+    path = tmp_path / 'airlink'
+    path.write_text(legacy)
+    assert https.refresh_web_config(path)
+    assert path.read_text() == expected
+    assert not https.refresh_web_config(path)
+
+
+def test_http_compression_preserves_client_api_and_staff_denial(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    expected = (root / 'deployment/nginx-client-http.conf').read_text()
+    start = expected.index('    location / {')
+    legacy = expected[:start] + '    location / { try_files $uri =404; }\n}\n'
+    path = tmp_path / 'airlink'
+    path.write_text(legacy)
+    assert https.refresh_web_config(path)
+    assert path.read_text() == expected
+    assert not https.refresh_web_config(path)
+
+
+def test_custom_static_location_is_preserved(tmp_path):
+    source = ('server {\n    root /opt/airlink/frontend/build/web;\n'
+              '    add_header Cache-Control "no-cache";\n'
+              '    location / { proxy_pass http://custom; gzip off; }\n}\n')
+    path = tmp_path / 'airlink'
+    path.write_text(source)
+    assert not https.refresh_web_config(path)
+    assert path.read_text() == source
+
+
+def test_url_migration_updates_both_protocols_without_changing_proxy_or_tls(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    source = (root/'deployment/nginx-dashboard-http.conf').read_text() + (root/'deployment/nginx.conf').read_text()
+    legacy = source.replace(https.PORTAL_ROUTES, '')
+    path = tmp_path/'airlink'; path.write_text(legacy)
+    assert https.refresh_web_config(path)
+    assert path.read_text() == source
+    assert path.read_text().count('location = /client { return 302 /$is_args$args; }') == 2
+    assert not https.refresh_web_config(path)
+
+
+def test_customer_only_http_root_and_legacy_alias_migration(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    expected = (root/'deployment/nginx-client-http.conf').read_text()
+    start = expected.index('    location = / {')
+    end = expected.index('    location /api/client/ {')
+    legacy = (expected[:start] + '    location = / { return 302 /client; }\n'
+        '    location = /client { try_files /index.html =404; }\n'
+        '    location = /client/ { return 302 /client; }\n' + expected[end:])
+    path = tmp_path/'airlink'; path.write_text(legacy)
+    assert https.refresh_web_config(path)
+    assert path.read_text() == expected
+    assert not https.refresh_web_config(path)
+
+
+def test_release_refresh_preserves_live_public_http_routes(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    source = (root / 'deployment/examples/public-http/airlink.conf').read_text()
+    path = tmp_path / 'airlink'
+    path.write_text(source)
+    assert not https.refresh_web_config(path)
+    assert path.read_text() == source

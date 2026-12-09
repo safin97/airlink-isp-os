@@ -34,6 +34,23 @@ def test_env_preserves_staff_cookie_setting_and_other_values():
     assert http.environment(changed, False) == source
 
 
+def test_dashboard_http_template_keeps_https_and_supports_live_updates():
+    source = (ROOT / 'deployment/nginx.conf').read_text()
+    block = (ROOT / 'deployment/nginx-dashboard-http.conf').read_text()
+    changed = http.web_config(source, block, True)
+    assert changed.split('    listen 443 ssl', 1)[1] == source.split('    listen 443 ssl', 1)[1]
+    assert 'location /api/ { return 403; }' not in block
+    assert 'proxy_set_header Upgrade $http_upgrade;' in block
+    assert 'try_files $uri $uri/ /index.html;' in block
+    assert http.web_config(changed, block, False) == source
+    env = http.environment('AIRLINK_SECURE_COOKIES=true\n', True, dashboard=True)
+    assert 'AIRLINK_DASHBOARD_HTTP_ENABLED=true\n' in env
+    assert 'AIRLINK_CLIENT_HTTP_ENABLED=true\n' in env
+    assert 'AIRLINK_SECURE_COOKIES=true\n' in env
+    assert http.environment(env, True, dashboard=True) == env
+    assert 'AIRLINK_DASHBOARD_HTTP_ENABLED=false\n' in http.environment(env, False)
+
+
 @pytest.mark.parametrize('failure', ['nginx', 'airlink-api'])
 def test_failed_install_restores_both_configs(tmp_path, failure):
     web, env = tmp_path / 'nginx', tmp_path / 'env'

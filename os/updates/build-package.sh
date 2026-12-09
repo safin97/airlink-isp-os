@@ -10,6 +10,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/DEBIAN" "$stage/opt"
 cp -a /opt/airlink "$stage/opt/airlink"
+if [ -d /opt/airlink-cuda ]; then
+  cp -a /opt/airlink-cuda "$stage/opt/airlink-cuda"
+fi
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: airlink-isp-os
 Version: $version
@@ -28,7 +31,8 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   /opt/airlink/venv/bin/python /opt/airlink/deployment/dashboard_https.py
   nginx -t
   systemctl daemon-reload
-  systemctl enable airlink-https.service
+  systemctl enable airlink-https.service airlink-analytics.service
+  systemctl restart airlink-analytics.service
   systemctl reload nginx
   # The previous updater restarts API/workers; reload long-lived control code too.
   systemctl try-restart airlink-controller.service airlink-console.service
@@ -37,7 +41,7 @@ POSTINST
 chmod 0755 "$stage/DEBIAN/postinst"
 # System integration files are installed by the signed package, under fixed paths.
 mkdir -p "$stage/etc/systemd/system"
-cp /opt/airlink/deployment/systemd/airlink-{api,monitor,alerts,controller,console,health,update-job,https}.service "$stage/etc/systemd/system/"
+cp /opt/airlink/deployment/systemd/airlink-{api,monitor,analytics,alerts,controller,console,health,update-job,https}.service "$stage/etc/systemd/system/"
 cp /opt/airlink/deployment/systemd/airlink-pc-update-{check,install}.service "$stage/etc/systemd/system/"
 cp /opt/airlink/deployment/systemd/airlink-ssh{,-install}.service "$stage/etc/systemd/system/"
 install -D -m 0644 /opt/airlink/deployment/ssh-nftables.conf "$stage/etc/systemd/system/nftables.service.d/airlink-ssh.conf"

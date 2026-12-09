@@ -55,8 +55,15 @@ Color get orange => themeColor(0xffffb454, 0xff995000);
 void main() => runApp(const AirLinkApp());
 
 class AirLinkApp extends StatelessWidget {
-  const AirLinkApp({super.key, this.home});
+  const AirLinkApp({super.key, this.home, this.location});
   final Widget? home;
+  final Uri? location;
+  bool get clientLanding => const {
+    '',
+    '/',
+    '/client',
+    '/client/',
+  }.contains((location ?? Uri.base).path);
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<AppLanguage>(
     valueListenable: appLanguage,
@@ -71,16 +78,14 @@ class AirLinkApp extends StatelessWidget {
           textDirection: language.rtl ? TextDirection.rtl : TextDirection.ltr,
           child: child!,
         ),
-        title: 'AirLink ISP OS',
+        title: clientLanding ? 'AirLink Client Portal' : 'AirLink ISP OS',
         debugShowCheckedModeBanner: false,
         theme: airLinkTheme(Brightness.light),
         darkTheme: airLinkTheme(Brightness.dark),
         themeMode: mode,
         home:
             home ??
-            (Uri.base.path == '/client' || Uri.base.path == '/client/'
-                ? const ClientPortal()
-                : const SessionGate()),
+            (clientLanding ? const ClientPortal() : const SessionGate()),
         initialRoute: '/',
       ),
     ),
@@ -3248,7 +3253,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
             SizedBox(
               height: 190,
               width: double.infinity,
-              child: CustomPaint(painter: HistoryChart(points)),
+              child: RepaintBoundary(
+                child: CustomPaint(painter: HistoryChart(points)),
+              ),
             ),
             const SizedBox(height: 12),
             AppText(
@@ -4493,7 +4500,10 @@ class HistoryChart extends CustomPainter {
         path.moveTo(x, y);
         connected = true;
       }
-      canvas.drawCircle(Offset(x, y), 2, Paint()..color = blue);
+      // Dense histories need one path, not thousands of individual marker draws.
+      if (points.length <= 200) {
+        canvas.drawCircle(Offset(x, y), 2, Paint()..color = blue);
+      }
     }
     canvas.drawPath(
       path,

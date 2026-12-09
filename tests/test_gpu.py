@@ -51,6 +51,19 @@ def test_missing_driver_does_not_claim_acceleration(tmp_path, monkeypatch):
     assert result['utilization_percent'] is None
 
 
+def test_power_and_active_compute_processes_are_real_optional_readings(tmp_path, monkeypatch):
+    device(tmp_path, '0000:01:00.0')
+    def command(args):
+        if args[0] == 'lspci': return ''
+        if '--query-compute-apps=' in args[1]:
+            return '00000000:01:00.0, 123, /opt/airlink-cuda/venv/bin/python, 150\n'
+        return '00000000:01:00.0, NVIDIA GTX, 550.163.01, 6144, 200, 5, 44, 12.5\n'
+    monkeypatch.setattr(gpu, 'command', command)
+    result = gpu.detect(tmp_path)[0]
+    assert result['power_watts'] == 12.5
+    assert result['compute_processes'] == [{'pid':123, 'name':'python', 'memory_mib':150}]
+
+
 def test_gtx_1660_ti_name_fallback_does_not_claim_driver_is_working(tmp_path, monkeypatch):
     device(tmp_path, '0000:01:00.0', device_id='0x2191', driver=None)
     monkeypatch.setattr(gpu, 'command', lambda args: '')
@@ -99,7 +112,7 @@ def test_sampler_caches_names_but_refreshes_driver_and_utilization(tmp_path, mon
     assert sampler.read()[0]['utilization_percent'] == 10
     stamp[0] = 3; utilization[0] = 25
     assert sampler.read()[0]['utilization_percent'] == 25
-    assert calls.count('lspci') == 1 and calls.count('nvidia-smi') == 2
+    assert calls.count('lspci') == 1 and calls.count('nvidia-smi') == 4
     stamp[0] = 60
     sampler.read()
     assert calls.count('lspci') == 2

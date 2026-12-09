@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'app_language.dart';
+import 'rendering_status.dart';
 
 class SystemPerformance extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -148,6 +149,12 @@ class SystemPerformance extends StatelessWidget {
               'GPU utilization',
               'VRAM: ${number(gpu['memory_used_mib'], suffix: ' MiB')} used / ${number(gpu['memory_total_mib'], suffix: ' MiB')}',
               'Temperature: ${number(gpu['temperature_c'], suffix: ' °C')}',
+              'Power: ${number(gpu['power_watts'], suffix: ' W')}',
+              if (gpu['compute_processes'] is List)
+                'CUDA processes: ${(gpu['compute_processes'] as List).length}',
+              for (final process
+                  in (gpu['compute_processes'] as List? ?? []).whereType<Map>())
+                '${process['name']} · PID ${process['pid']} · ${number(process['memory_mib'], suffix: ' MiB')}',
               'Driver: ${gpu['driver'] ?? 'Not loaded'}${gpu['driver_version'] == null ? '' : ' · ${gpu['driver_version']}'}',
               if (!ready)
                 gpu['status'] == 'not_loaded'
@@ -160,6 +167,52 @@ class SystemPerformance extends StatelessWidget {
           ),
         );
       }
+    }
+    final acceleration = data['acceleration'] as Map?;
+    if (acceleration != null) {
+      final cuda = acceleration['backend'] == 'cuda';
+      cards.add(
+        tile(
+          'Analytics acceleration',
+          Icons.bolt,
+          cuda
+              ? 'NVIDIA CUDA'
+              : acceleration['backend'] == 'cpu'
+              ? 'CPU'
+              : 'Warming up',
+          [
+            'CUDA: ${acceleration['cuda_available'] == true ? 'Ready' : 'Unavailable'}',
+            'Resident GPU data: ${bytes(acceleration['resident_bytes'])}',
+            'VRAM limit: ${bytes(acceleration['memory_limit_bytes'])}',
+            'Samples: ${acceleration['rows'] ?? '—'}',
+            'Processing: ${number(acceleration['rows_per_second'], suffix: ' samples/s')}',
+            'Compute: ${number(acceleration['compute_ms'], suffix: ' ms')}',
+            'CUDA kernels: ${number(acceleration['kernel_ms'], suffix: ' ms')}',
+            'Data refresh: ${number(acceleration['cycle_ms'], suffix: ' ms')}',
+            if (acceleration['fallback_reason'] != null)
+              '${acceleration['fallback_reason']}',
+          ],
+          status: acceleration['status'] == 'ready'
+              ? 'Processing real telemetry'
+              : 'SQL fallback available',
+          healthy: acceleration['status'] == 'ready',
+        ),
+      );
+    }
+    final rendering = renderingStatus();
+    if (rendering.isNotEmpty) {
+      cards.add(
+        tile(
+          'This browser',
+          Icons.monitor,
+          rendering['renderer'] ?? 'Unknown',
+          [
+            rendering['status'] ?? 'Unavailable',
+            if (rendering['device'] != null) rendering['device'],
+            'Rendering uses this computer’s graphics hardware',
+          ],
+        ),
+      );
     }
     cards.add(
       tile('Memory', Icons.storage, number(memory['percent'], suffix: '%'), [
