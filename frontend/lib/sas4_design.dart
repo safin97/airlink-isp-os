@@ -371,7 +371,7 @@ class Sas4InfoStrip extends StatelessWidget {
   );
 }
 
-/// Matches the compact path above SAS4 work areas, wrapping on small screens.
+/// Matches the compact path above AirLink work areas, wrapping on small screens.
 class Sas4Breadcrumb extends StatelessWidget {
   const Sas4Breadcrumb({super.key, required this.items});
   final List<String> items;

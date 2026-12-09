@@ -396,7 +396,7 @@ def test_manager_creates_shared_link_but_must_have_matching_sas4_access(client, 
     assert client.get(PATH + '/users/7', headers=owner).json()['linked']
     assert client.put(PATH + '/users/7/language', headers=manager, json={'language': 'ar'}).status_code == 200
     assert client.get(PATH + '/users/7', headers=owner).json()['language'] == 'ar'
-    def denied(*args): raise ct.HTTPException(502, 'No SAS4 access')
+    def denied(*args): raise ct.HTTPException(502, 'No AirLink access')
     monkeypatch.setattr(ct, 'record_for', denied)
     assert client.get(PATH + '/users/7', headers=manager).status_code == 502
     assert client.delete(PATH + '/users/7', headers=manager).status_code == 502

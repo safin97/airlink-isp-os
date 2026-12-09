@@ -115,7 +115,7 @@ void main() {
       findsNothing,
     );
     expect(find.widgetWithText(ListTile, 'Payment setup'), findsNothing);
-    expect(find.widgetWithText(ListTile, 'SAS4 connection'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'AirLink connection'), findsNothing);
     expect(requests, isEmpty);
 
     account['sections'] = ['isp_card'];

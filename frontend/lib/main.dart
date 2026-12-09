@@ -361,6 +361,7 @@ const pages = [
   'NOC Screen',
   'Towers',
   'ISP Card',
+  'Card System',
   'Managers',
   'Access Roles',
   'Monitoring',
@@ -381,6 +382,7 @@ const icons = [
   Icons.desktop_windows_outlined,
   Icons.cell_tower,
   Icons.devices,
+  Icons.credit_card_outlined,
   Icons.group_outlined,
   Icons.admin_panel_settings_outlined,
   Icons.monitor_heart_outlined,
@@ -412,7 +414,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   String? settingsPage;
   bool ispDashboard = true;
   bool ispReports = false;
-  bool ispCardSystem = false;
   bool ispOnline = false;
   bool nocExpanded = false;
   void Function()? stopFullscreen;
@@ -778,8 +779,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   bool get ispWorkspace => pages[page] == 'ISP Card';
   String get ispPageTitle => ispReports
       ? 'Reports'
-      : ispCardSystem
-      ? 'Card System'
       : ispDashboard
       ? 'Dashboard'
       : ispOnline
@@ -943,7 +942,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                               ListTile(
                                 dense: true,
                                 leading: const Icon(Icons.link, size: 22),
-                                title: const AppText('SAS4 connection'),
+                                title: const AppText('AirLink connection'),
                                 onTap: () {
                                   if (Scaffold.of(context).isDrawerOpen) {
                                     Navigator.pop(context);
@@ -962,7 +961,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                     dense: true,
                                     selected:
                                         !ispReports &&
-                                        !ispCardSystem &&
                                         ispDashboard == dashboard,
                                     selectedColor: ispWorkspace
                                         ? Colors.white
@@ -987,7 +985,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                     onTap: () {
                                       setState(() {
                                         ispReports = false;
-                                        ispCardSystem = false;
                                         ispDashboard = dashboard;
                                       });
                                       if (Scaffold.of(context).isDrawerOpen) {
@@ -999,8 +996,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                             if (pages[i] == 'ISP Card' &&
                                 page == i &&
                                 !ispDashboard &&
-                                !ispReports &&
-                                !ispCardSystem)
+                                !ispReports)
                               for (final online in [false, true])
                                 Padding(
                                   padding: const EdgeInsets.only(
@@ -1040,40 +1036,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                     },
                                   ),
                                 ),
-                            if (pages[i] == 'ISP Card' &&
-                                page == i &&
-                                hasSection(api.user!, 'card_system'))
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 24,
-                                  top: 3,
-                                ),
-                                child: ListTile(
-                                  key: const ValueKey('isp-card-system'),
-                                  dense: true,
-                                  selected: ispCardSystem,
-                                  selectedColor: ispWorkspace
-                                      ? Colors.white
-                                      : blue,
-                                  selectedTileColor: ispWorkspace
-                                      ? const Color(0xff1c3e73)
-                                      : blue.withValues(alpha: .15),
-                                  leading: const Icon(
-                                    Icons.credit_card_outlined,
-                                    size: 18,
-                                  ),
-                                  title: const AppText('Card System'),
-                                  onTap: () {
-                                    setState(() {
-                                      ispCardSystem = true;
-                                      ispReports = false;
-                                    });
-                                    if (Scaffold.of(context).isDrawerOpen) {
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                                ),
-                              ),
                             if (pages[i] == 'ISP Card' && page == i)
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -1098,7 +1060,6 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   onTap: () {
                                     setState(() {
                                       ispReports = true;
-                                      ispCardSystem = false;
                                     });
                                     if (Scaffold.of(context).isDrawerOpen) {
                                       Navigator.pop(context);
@@ -1247,7 +1208,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                           // height from Expanded, not an outer scroll view.
                           : pages[page] == 'TTLock' && canPage(page)
                           ? content()
-                          : pages[page] == 'ISP Card' && canPage(page)
+                          : (pages[page] == 'ISP Card' ||
+                                    pages[page] == 'Card System') &&
+                                canPage(page)
                           ? ColoredBox(
                               color: Sas4Style.canvas,
                               child: SingleChildScrollView(
@@ -1300,6 +1263,10 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
         return towerFilter != null ? inventory('devices') : towersView();
       case 'ISP Card':
         return clients();
+      case 'Card System':
+        return Sas4Theme(
+          child: CardSystem(key: ValueKey('cards-$accountRevision'), api: api),
+        );
       case 'My account':
         return AccountPanel(
           key: ValueKey('account-$accountPage-$accountRevision'),
@@ -3301,9 +3268,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   }
 
   Widget clients() => Sas4Theme(
-    child: ispCardSystem && hasSection(api.user!, 'card_system')
-        ? CardSystem(key: ValueKey('cards-$accountRevision'), api: api)
-        : ispReports
+    child: ispReports
         ? Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

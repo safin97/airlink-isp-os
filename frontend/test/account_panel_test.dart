@@ -139,7 +139,7 @@ void main() {
     );
   }
 
-  testWidgets('My account shows one selected page and keeps SAS4 separate', (
+  testWidgets('My account shows one selected page and keeps AirLink separate', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 1400);
@@ -204,7 +204,7 @@ void main() {
     expect(find.byType(TextFormField), findsNothing);
     expect(find.text('Automatic detection'), findsNothing);
     expect(find.text('FIB client ID'), findsNothing);
-    expect(find.text('SAS4 manager username'), findsNothing);
+    expect(find.text('AirLink manager username'), findsNothing);
     expect(reads, isEmpty);
 
     await openPage('Change password');
@@ -294,11 +294,11 @@ void main() {
     await openPage('Account profile');
     expectSelected('Account profile');
 
-    await openPage('SAS4 connection');
+    await openPage('AirLink connection');
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('SAS4 manager username'), findsOneWidget);
-    expect(find.text('SAS4 manager password'), findsOneWidget);
-    expect(find.text('Save SAS4 connection'), findsOneWidget);
+    expect(find.text('AirLink manager username'), findsOneWidget);
+    expect(find.text('AirLink manager password'), findsOneWidget);
+    expect(find.text('Save AirLink connection'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(AlertDialog),

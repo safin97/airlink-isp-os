@@ -586,6 +586,12 @@ class RadiusCardReservation(Base):
     encrypted_pin = Column(Text, nullable=False)
 
 
+class SharedPinReservation(Base):
+    __tablename__ = 'shared_pin_reservations'
+    pin_digest = Column(String(64), primary_key=True)
+    payment_id = Column(String(32), ForeignKey('recharge_payments.id', ondelete='RESTRICT'), nullable=False, unique=True)
+
+
 class TelegramSettings(Base):
     __tablename__ = 'telegram_settings'
     user_id = Column(String(36), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, unique=True)

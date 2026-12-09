@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/link.dart';
 import 'api.dart';
+import 'payment_amount.dart';
 import 'app_language.dart';
 import 'branding.dart';
 import 'client_dashboard.dart';
 import 'client_plan_card.dart';
+import 'fib_payment_panel.dart';
 import 'client_support.dart';
 
 class ClientPortal extends StatefulWidget {
@@ -357,8 +359,13 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             if (selectedPackage != null)
               'package_profile_id': selectedPackage!['profile_id'],
             'expected_amount': card!['price_iqd'],
-            'radius_card_id': int.parse(card!['id']),
-            'radius_series': card!['series'],
+            if (card!['card_source'] == 'saved_pin') ...{
+              'card_source': 'saved_pin',
+              'card_id': card!['id'],
+            } else ...{
+              'radius_card_id': int.parse(card!['id']),
+              'radius_series': card!['series'],
+            },
           },
         );
         if (mounted) setState(() => order = Map<String, dynamic>.from(result));
@@ -493,6 +500,16 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     final expired = expiry != null && !expiry.isAfter(DateTime.now());
     final checkout = order!['checkout'] as Map? ?? {};
     final link = checkout['app_links']?['personal'] as String?;
+    if (status == 'pending' && !expired) {
+      return FibPaymentPanel(
+        username: account?['username']?.toString() ?? '',
+        amount:
+            '${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
+        secondsLeft: expiry?.difference(DateTime.now()).inSeconds.clamp(0, 300),
+        link: link,
+        qr: Center(child: imageData(checkout['qr_data'])),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -504,7 +521,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           const SizedBox(height: 12),
         ],
         Text(
-          '${order!['amount']} ${order!['currency']}',
+          '${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 12),
@@ -590,7 +607,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     final currency =
         order?['currency'] ?? (fib ? 'IQD' : (account?['currency']));
     if (detail(amount) == '—') return '—';
-    return '${detail(amount)} ${currency ?? ''}'.trim();
+    return '${displayPaymentAmount(detail(amount))} ${currency ?? ''}'.trim();
   }
 
   void revealRecharge() {
@@ -718,6 +735,20 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('client-packages-back'),
+            onPressed: busy
+                ? null
+                : () {
+                    selectClientTab(0);
+                    dashboardKey.currentState?.showRecharge();
+                  },
+            icon: const Icon(Icons.arrow_back),
+            label: const AppText('Back'),
+          ),
+        ),
         Text(tr('Our Cards'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 20),
         if (!busy && error == null && catalog.isEmpty)
@@ -1059,7 +1090,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '${card!['price_iqd']} IQD',
+                            '${displayPaymentAmount(card!['price_iqd'])} IQD',
                             style: Theme.of(context).textTheme.headlineMedium,
                           ),
                           const SizedBox(height: 8),
@@ -1115,24 +1146,75 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     ),
   );
 
+  void backFromRecharge() {
+    if (busy) return;
+    if (order != null) {
+      // Preserve the payment and its verification timer when leaving checkout.
+      selectClientTab(1);
+    } else if (fib) {
+      setState(() {
+        fib = false;
+        selectedPackage = null;
+        card = null;
+        error = null;
+      });
+    } else {
+      dashboardKey.currentState?.showAccount();
+    }
+  }
+
   Widget rechargePanel(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (selectedPackage != null && order == null) ...[
-        const AppText('Selected package'),
-        Text(
-          '${selectedPackage!['name']}',
-          style: Theme.of(context).textTheme.titleLarge,
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('client-recharge-back'),
+          onPressed: busy ? null : backFromRecharge,
+          icon: const Icon(Icons.arrow_back),
+          label: const AppText('Back'),
         ),
-        const SizedBox(height: 8),
-        const AppText(
-          'This package will be activated after FIB confirms your payment.',
-        ),
-        const SizedBox(height: 20),
-      ],
+      ),
       if (order != null)
         payment(context)
-      else ...[
+      else if (fib) ...[
+        const AppText('Selected package'),
+        Text(
+          '${selectedPackage?['name'] ?? account?['profile'] ?? '—'}',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        TextButton.icon(
+          onPressed: busy ? null : () => selectClientTab(1),
+          icon: const Icon(Icons.credit_card),
+          label: const AppText('Choose package'),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Customer payment: ${displayPaymentAmount(card?['price_iqd'] ?? 'Unavailable')} IQD',
+          key: const ValueKey('customer-payment-price'),
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        if (checkingPin) const LinearProgressIndicator(),
+        if (!checkingPin && !busy && card == null && error == null)
+          const AppText(
+            'No unused card is available for this package. Choose another package or contact your provider.',
+          ),
+        if (account!['can_recharge'] != true)
+          const AppText(
+            'Self-service recharge is not enabled. Contact your internet provider.',
+          ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed:
+              busy ||
+                  checkingPin ||
+                  account!['can_recharge'] != true ||
+                  card == null
+              ? null
+              : submit,
+          child: AppText(busy ? 'Please wait…' : 'Continue to FIB payment'),
+        ),
+      ] else ...[
         Wrap(
           spacing: 12,
           runSpacing: 8,
@@ -1191,7 +1273,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           ),
           const SizedBox(height: 12),
           Text(
-            '${card!['price_iqd']} IQD',
+            '${displayPaymentAmount(card!['price_iqd'])} IQD',
             style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: 8),

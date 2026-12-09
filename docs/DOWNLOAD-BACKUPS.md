@@ -6,7 +6,7 @@ Keep the `.tar.airlink` file and its password in separate safe places. AirLink d
 
 ## Contents
 
-- Installed appliance: PostgreSQL `database.dump`, `configuration.tar.gz` (AirLink secrets, network profiles and nginx configuration), and `SHA256SUMS`. Uses the same checked archive and maintenance lock as MEGA backups.
+- Installed appliance: owner data and configuration in PostgreSQL `database.dump`, `configuration.tar.gz` (AirLink secrets, network profiles and nginx configuration), and `SHA256SUMS`. Uses the same checked archive and maintenance lock as MEGA backups.
 - Local Mac preview: a consistent SQLite `database.sqlite`, `recovery.json` containing the credential encryption key and format identifier, `README.txt`, and `SHA256SUMS`. This is a local development backup, not an appliance PostgreSQL backup.
 
 Both formats use the existing password-encrypted AirLink archive format. Only the owner who created a job can inspect or download it. Failed jobs never publish a downloadable archive. Downloading uses browser memory, so very large archives require enough free browser memory.
@@ -40,4 +40,11 @@ On the appliance the script is `/opt/airlink/os/recovery/cloud_archive.py`. It p
 
 For an appliance backup, follow [Recovery](RECOVERY.md). For a local SQLite backup, stop the launcher, preserve the current database, restore `database.sqlite` to `/tmp/airlink-browser-qa.sqlite`, and provide the matching `AIRLINK_ENCRYPTION_KEY` from `recovery.json` when restarting `scripts/live.sh`. If a prior dashboard restore saved `.local/mega-backups/local-recovery-key`, that file takes precedence; preserve it with the safety copy and update it to the matching recovery key. Reuse a compatible application version. Do not overwrite a running SQLite database or restore it using the appliance PostgreSQL restore script.
 
-Extracted files contain secrets. This backup contains application data and configuration, not an operating-system image. MEGA connection settings are stored separately and must be reconfigured after appliance recovery.
+Extracted files contain secrets. This backup contains application data and configuration, not an operating-system image. MEGA settings and their key are included in the configuration archive; appliance file restoration still requires local review. Local restores also recover the saved portal/FIB policy and MEGA settings.
+
+
+## Owner-data scope
+
+Create backup and MEGA exports include devices, towers, users/managers, access roles, inventory, saved PINs, integration credentials, network profiles and owner settings. They exclude monitoring history, event/audit logs, login sessions and derived runtime tables. Schema and essential payment/order/PIN reservation state are retained so recovery cannot make consumed cards available or repeat unresolved payments. The source database is not modified by backup creation.
+
+Local SQLite backups remove excluded rows only in a consistent backup copy, validate relationships and compact it before encryption. Local configuration is captured using a strict file allowlist and restored at the next local startup. Appliance PostgreSQL exports omit data for the same runtime tables and include an owner-scope manifest in the configuration archive. Updates and restore rollback still use unfiltered full safety backups. Neither backup type contains an OS image or installs drivers.

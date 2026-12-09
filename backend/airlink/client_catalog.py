@@ -21,7 +21,7 @@ def fetch_catalog(connection, password):
         profiles = sas4.response_json(client.get(sas4.DEFAULT_SERVER + sas4.API_PATH + 'list/profile/0', headers=headers)).get('data')
         currency = sas4.response_json(client.get(sas4.DEFAULT_SERVER + sas4.API_PATH + 'resources/login', headers=headers)).get('data', {}).get('site_currency')
         if not isinstance(profiles, list) or len(profiles) > 10000 or currency != 'IQD':
-            raise sas4.SAS4Error('SAS4 card profiles or IQD prices are unavailable.')
+            raise sas4.SAS4Error('AirLink card profiles or IQD prices are unavailable.')
         selected = {row['id']: row['name'] for row in profiles if isinstance(row, dict)
                     and type(row.get('id')) is int and row['id'] > 0 and row.get('name') in PLAN_NAMES}
         prices = {id: set() for id in selected}
@@ -29,7 +29,12 @@ def fetch_catalog(connection, password):
         unknown_stock = set()
         today = now().astimezone(ZoneInfo('Asia/Baghdad')).date()
         for row in radius_pin.rows(client, headers, 'index/series',
-                {'sortBy': 'series_date', 'direction': 'desc', 'search': '', 'parent_id': -1, 'type': 0, 'profile_id': -1}, [12]):
+                {'sortBy': 'series_date', 'direction': 'desc', 'search': '',
+                 'parent_id': -1 if radius_pin.settings.fib_shared_stock else radius_pin.settings.fib_card_manager_id or -1, 'type': 0, 'profile_id': -1}, [12]):
+            if radius_pin.settings.fib_card_manager_id and not radius_pin.settings.fib_shared_stock:
+                owner = row.get('owner_details')
+                if not isinstance(owner, dict) or type(owner.get('id')) is not int or owner['id'] != radius_pin.settings.fib_card_manager_id:
+                    continue
             try:
                 profile_id = int(row['profile_id'])
                 if profile_id not in selected or str(row['type']) != '0' or sas4.flag(row.get('suspended')) is not False:

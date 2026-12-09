@@ -60,7 +60,7 @@ void main() {
           if (path.contains('/reports/')) {
             if (fail) {
               return http.Response(
-                jsonEncode({'detail': 'SAS4 permission denied'}),
+                jsonEncode({'detail': 'AirLink permission denied'}),
                 502,
               );
             }
@@ -118,14 +118,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(pages, isNot(contains('Card System')));
-      expect(find.widgetWithText(ListTile, 'Card System'), findsNothing);
-      await tester.tap(find.widgetWithText(ListTile, 'ISP Card'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('isp-card-system')));
+      expect(pages, contains('Card System'));
+      expect(find.widgetWithText(ListTile, 'Card System'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'Card System'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Live cards from your saved SAS4 Radius connection.'),
+        find.text('Live cards from your saved AirLink Radius connection.'),
         findsOneWidget,
       );
       expect(
@@ -134,13 +132,16 @@ void main() {
       );
       expect(
         tester
-            .widget<ListTile>(find.byKey(const ValueKey('isp-card-system')))
+            .widget<ListTile>(find.widgetWithText(ListTile, 'Card System'))
             .selected,
         isTrue,
       );
+      await tester.tap(find.widgetWithText(ListTile, 'ISP Card'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('isp-card-system')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('isp-card-reports')));
       await tester.pumpAndSettle();
-      expect(find.text('SAS4 Reports'), findsOneWidget);
+      expect(find.text('AirLink Reports'), findsOneWidget);
       expect(find.text('record-1'), findsOneWidget);
       Future<void> choose(String text, {bool last = false}) async {
         final fields = find.byType(DropdownButtonFormField<String>);
@@ -211,7 +212,7 @@ void main() {
       expect(requests.last.queryParameters['manager_id'], '7');
       fail = true;
       await choose('Deposit', last: true);
-      expect(find.text('SAS4 permission denied'), findsOneWidget);
+      expect(find.text('AirLink permission denied'), findsOneWidget);
       expect(find.text('No records found for these filters.'), findsNothing);
       fail = false;
       await tester.tap(find.byTooltip('All managers'));

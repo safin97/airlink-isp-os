@@ -4,7 +4,7 @@ import ipaddress
 import json
 import secrets
 import uuid
-from typing import Optional
+from typing import Optional, Literal
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
@@ -131,7 +131,7 @@ def ucp(client, route, token=None, body=None):
     response = client.get(url, headers=headers) if body is None else client.post(url, headers=headers, json=sas4.wire_payload(body))
     data = sas4.response_json(response)
     if data.get('status') not in (200, '200'):
-        raise sas4.SAS4Error('SAS4 customer authentication failed')
+        raise sas4.SAS4Error('AirLink customer authentication failed')
     return data
 
 
@@ -228,10 +228,10 @@ class CustomerLogin(BaseModel):
 
 
 def phone_login_identity(db, actor, phone):
-    """Resolve one exact normalized phone within the portal owner's SAS4 scope."""
+    """Resolve one exact normalized phone within the portal owner's AirLink scope."""
     from .customer_telegram import normalized_phone
     connection, password = sas4.local_user_connection(db, actor)
-    # SAS4 searches stored text: the national digits match both 07... and +9647... .
+    # AirLink searches stored text: the national digits match both 07... and +9647... .
     search = phone[3:] if phone.startswith('9647') else phone
     matches, expected_total = {}, None
     with sas4.sas4_session(connection, password) as (remote, headers):
@@ -342,8 +342,8 @@ def login(data: CustomerLogin, request: Request, response: Response, db=Depends(
             record = validate_customer(db, actor, customer_id, username)
             if normalized_phone(record.get('phone')) != data.phone:
                 raise ValueError()
-            # Explicit operator-enabled shared portal access, not a SAS4 password.
-            # This proof is encrypted in the existing session column and never sent to SAS4.
+            # Explicit operator-enabled shared portal access, not a AirLink password.
+            # This proof is encrypted in the existing session column and never sent to AirLink.
             token = PHONE_SESSION_PREFIX + json.dumps({'phone': data.phone,
                 'password_digest': digest(settings.client_phone_password)})
             return create_session(db, config, customer_id, username, response, request, token=token)
@@ -547,13 +547,13 @@ def fib_quote(package_profile_id: Optional[int] = Query(default=None, ge=1), con
 
 @router.get('/cards')
 def cards_catalog(request: Request, context=Depends(current), db=Depends(get_db)):
-    from .client_catalog import fetch_catalog
+    from .fib_stock import catalog
     rate(request, 'catalog')
     connection, password = sas4.local_user_connection(db, context[1])
     try:
-        return fetch_catalog(connection, password)
+        return catalog(connection, password, context[1], db)
     except (sas4.SAS4Error, sas4.httpx.HTTPError):
-        raise HTTPException(502, 'Cards could not be synced from SAS4. Please try again.') from None
+        raise HTTPException(502, 'Cards could not be synced from AirLink. Please try again.') from None
 
 
 class FibCheckout(BaseModel):
@@ -563,14 +563,16 @@ class FibCheckout(BaseModel):
     expected_amount: str = Field(max_length=40)
     expected_profile_id: int = Field(ge=1)
     expected_expiration: Optional[str] = Field(default=None, max_length=80)
-    radius_card_id: int = Field(ge=1)
-    radius_series: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')
+    card_source: Literal['radius_pin', 'saved_pin'] = 'radius_pin'
+    card_id: Optional[str] = Field(default=None, max_length=36)
+    radius_card_id: Optional[int] = Field(default=None, ge=1)
+    radius_series: Optional[str] = Field(default=None, min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')
 
 
 @router.post('/payments')
 def checkout(data: FibCheckout, request: Request, context=Depends(current), db=Depends(get_db)):
     write_access(request, context)
-    payment = payments.PaymentInput(provider='fib', card_source='radius_pin', **data.model_dump(exclude={'package_profile_id'}))
+    payment = payments.PaymentInput(provider='fib', **data.model_dump(exclude={'package_profile_id'}))
     if data.package_profile_id is not None:
         return payments.begin_customer_payment(context[2].customer_id, payment, context[1], db, package_profile_id=data.package_profile_id)
     return payments.begin_payment(context[2].customer_id, payment, context[1], db)

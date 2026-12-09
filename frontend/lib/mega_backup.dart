@@ -217,7 +217,7 @@ class _MegaBackupState extends State<MegaBackup> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Upload encrypted backups to your MEGA account, on demand or every week. No domain or callback URL is needed.',
+              'Back up owner data and configuration to MEGA, on demand or every week. Includes devices, users, access roles, settings and saved PINs; excludes OS files, monitoring history, logs and login sessions. Payment safety records are retained.',
             ),
             const SizedBox(height: 8),
             Text(

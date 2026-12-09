@@ -156,7 +156,7 @@ void main() {
         await tester.tap(find.byType(NavigationDestination).at(1));
         await tester.pumpAndSettle();
         expect(
-          find.text('AirLink plans synced from SAS4 Radius.'),
+          find.text('AirLink plans synced from AirLink Radius.'),
           findsNothing,
         );
         expect(find.text('AirLink Basic'), findsOneWidget);
@@ -237,7 +237,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('FIB Bank'));
         await tester.pumpAndSettle();
-        expect(find.text('25000 IQD'), findsOneWidget);
+        expect(find.text('Customer payment: 25000 IQD'), findsOneWidget);
         expect(
           find.text('30000 IQD'),
           findsOneWidget,
@@ -250,7 +250,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Continue to FIB payment'));
         await tester.pumpAndSettle();
-        expect(find.text('Payment code: PAY-CODE'), findsOneWidget);
+        expect(find.text('Payment code: PAY-CODE'), findsNothing);
         await tester.tap(find.byTooltip('Sign out'));
         await tester.pumpAndSettle();
         expect(find.text('Sign in'), findsOneWidget);

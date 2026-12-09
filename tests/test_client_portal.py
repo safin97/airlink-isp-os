@@ -150,8 +150,13 @@ def test_customer_id_and_provider_cannot_be_supplied_and_only_own_payment_visibl
     login(client)
     body = {'transaction_id': 'a'*32, 'expected_amount': '25000', 'expected_profile_id': 3,
             'expected_expiration': QUOTE['expiration'], 'radius_card_id': 42, 'radius_series': 'SERIES-1'}
-    for extra in [{'user_id': 8}, {'provider': 'fastpay'}, {'card_source': 'saved_pin'}]:
+    for extra in [{'user_id': 8}, {'provider': 'fastpay'}, {'card_source': 'manager_balance'}]:
         assert client.post('/api/client/payments', headers=HEADERS, json={**body, **extra}).status_code == 422
+    # Saved stock is supported, but an absent/unavailable saved card cannot be paid.
+    assert client.post('/api/client/payments', headers=HEADERS,
+        json={**body, 'card_source': 'saved_pin'}).status_code == 409
+    with SessionLocal() as db:
+        assert db.query(RechargePayment).count() == 0
     seen = []
     def begin(customer_id, data, actor, db):
         seen.append((customer_id, data.provider, data.card_source, actor.role))

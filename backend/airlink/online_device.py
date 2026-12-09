@@ -239,7 +239,7 @@ def target(db, user, username, address, session_id, profile_id=None, manual=None
     matches = [manager for manager in managers if manager['username'] == found[0].get('manager')]
     config = device_access.manager_configuration(db, user, matches[0]['id']) if len(matches) == 1 else None
     if not config or not config.get('enabled') or not config.get('api_username') or not config.get('api_password'):
-        raise HTTPException(409, 'Add or enable this SAS4 manager’s login in Settings → Device API logins.')
+        raise HTTPException(409, 'Add or enable this AirLink manager’s login in Settings → Device API logins.')
     return config, matches[0]['username']
 
 
@@ -256,7 +256,7 @@ def overview(username: str = Query(min_length=1, max_length=200),
         config, manager = target(db, user, username, address, session_id, profile_id)
         data = asyncio.run(collect(address, config))
     except sas4.SAS4Error as exc:
-        raise HTTPException(502, 'Could not verify the current SAS4 online session.') from exc
+        raise HTTPException(502, 'Could not verify the current AirLink online session.') from exc
     except PermissionError as exc:
         raise HTTPException(502, 'Device login rejected. Check Settings → Device API logins and the device read permissions.') from exc
     except (TimeoutError, asyncio.TimeoutError) as exc:
@@ -324,7 +324,7 @@ def resolve_login(data, db, user):
         config, source = target(db, user, data.username, address, data.session_id, data.profile_id,
                                 data.login.configuration() if data.login else None, data.use_online_login)
     except sas4.SAS4Error:
-        raise HTTPException(502, 'Could not verify the current SAS4 online session.') from None
+        raise HTTPException(502, 'Could not verify the current AirLink online session.') from None
     return address, config, source
 
 

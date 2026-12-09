@@ -41,7 +41,7 @@ void main() {
     await tester.tap(find.text('Export all users to Excel'));
     await tester.pumpAndSettle();
     expect(find.byType(Sas4ExportDialog), findsOneWidget);
-    expect(find.text('Include passwords for SAS4 recovery'), findsOneWidget);
+    expect(find.text('Include passwords for AirLink recovery'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
@@ -127,7 +127,7 @@ void main() {
           }
           return json({
             'status': 'failed',
-            'error': 'SAS4 hid or omitted a user password.',
+            'error': 'AirLink hid or omitted a user password.',
           });
         }),
       )..user = {'role': 'owner'};
@@ -139,7 +139,7 @@ void main() {
       await tester.tap(find.text('Export all users'));
       await tester.pumpAndSettle();
       expect(
-        find.text('SAS4 hid or omitted a user password.'),
+        find.text('AirLink hid or omitted a user password.'),
         findsOneWidget,
       );
       expect(find.text('Download Excel'), findsNothing);

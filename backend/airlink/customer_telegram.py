@@ -20,7 +20,7 @@ from .models import (CustomerTelegramBot as Bot, CustomerTelegramLink as Link,
 from .security import current_user, cipher, aware
 
 router = APIRouter(prefix='/api/integrations/customer-telegram', tags=['Customer Telegram'])
-FAILURE = 'Customer notification unavailable. Check Telegram, SAS4 access and internet connectivity.'
+FAILURE = 'Customer notification unavailable. Check Telegram, AirLink access and internet connectivity.'
 METHODS = {'card', 'credit', 'extend', 'fib', 'fastpay', 'expiry', 'linked'}
 
 
@@ -104,7 +104,7 @@ def record_for(db, user, customer_id):
             return sas4.raw_user(client, headers, customer_id)
     except Exception:
         # Never surface provider bodies or credentials in notification errors.
-        raise HTTPException(502, 'Customer access could not be verified in SAS4.') from None
+        raise HTTPException(502, 'Customer access could not be verified in AirLink.') from None
 
 
 def api(bot, method, body):
@@ -252,7 +252,7 @@ def create_link(customer_id: int, data: LinkInput, user=Depends(editor), db=Depe
     if user.id != bot.user_id:
         owner_record = record_for(db, db.get(User, bot.user_id), customer_id)
         if record.get('username') != owner_record.get('username') or phone_hash(owner_record) != expected_phone:
-            raise HTTPException(409, 'The customer identity or phone does not match the owner SAS4 account')
+            raise HTTPException(409, 'The customer identity or phone does not match the owner AirLink account')
     link = db.get(Link, (bot.user_id, customer_id))
     if link is None:
         link = Link(user_id=bot.user_id, customer_id=customer_id)

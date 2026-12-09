@@ -136,7 +136,7 @@ class _NotificationMessageEditorState extends State<NotificationMessageEditor> {
         onChanged: (_) => setState(() => preview = null),
       ),
       const Text(
-        'Tap to insert a detail. {recharge_cost} is the SAS4 manager recharge cost; use {currency} for its currency. {details} includes all available recharge details. Missing values are left blank. {card} contains only a masked card number.',
+        'Tap to insert a detail. {recharge_cost} is the AirLink manager recharge cost; use {currency} for its currency. {details} includes all available recharge details. Missing values are left blank. {card} contains only a masked card number.',
       ),
       Wrap(
         spacing: 6,

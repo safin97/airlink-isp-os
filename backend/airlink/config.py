@@ -17,8 +17,13 @@ class Settings:
     access_seconds: int = 900
     client_phone_password: str = field(default_factory=lambda: os.getenv("AIRLINK_CLIENT_PHONE_PASSWORD", ""), repr=False)
     client_phone_only: bool = os.getenv("AIRLINK_CLIENT_PHONE_ONLY", "false") == "true"
+    fib_card_manager_id: int = int(os.getenv("AIRLINK_FIB_CARD_MANAGER_ID", "0"))
+    fib_card_manager_name: str = os.getenv("AIRLINK_FIB_CARD_MANAGER_NAME", "")
+    fib_shared_stock: bool = os.getenv("AIRLINK_FIB_SHARED_STOCK", "false") == "true"
 
     def validate(self):
+        if self.fib_card_manager_id < 0:
+            raise RuntimeError("AIRLINK_FIB_CARD_MANAGER_ID must be zero or a positive manager ID")
         if len(self.secret) < 48:
             raise RuntimeError("AIRLINK_JWT_SECRET must have at least 48 random characters")
         from cryptography.fernet import Fernet

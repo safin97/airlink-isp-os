@@ -39,7 +39,7 @@ def package_checkout(client, owner, configured, monkeypatch):
                 state['expiration'] = '2026-12-02 00:00:00'
                 if state['timeout']: raise httpx.ReadTimeout('uncertain', request=request)
                 data = {'status': 200}
-            else: pytest.fail('Unexpected SAS4 call: ' + path)
+            else: pytest.fail('Unexpected AirLink call: ' + path)
             return httpx.Response(200, json=data)
         with httpx.Client(transport=httpx.MockTransport(handler)) as client:
             yield client, {}

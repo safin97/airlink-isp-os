@@ -1,4 +1,4 @@
-"""Loopback-only dashboard, with opt-in live SAS4 and device monitoring."""
+"""Loopback-only dashboard, with opt-in live AirLink and device monitoring."""
 import argparse
 import asyncio
 import os
@@ -7,7 +7,7 @@ import secrets
 import json
 from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--live', action='store_true', help='Use saved SAS4 connections and monitor saved devices')
+parser.add_argument('--live', action='store_true', help='Use saved AirLink connections and monitor saved devices')
 parser.add_argument('--no-automations', action='store_true',
                     help='Disable background payments, messaging, cloud backups and alert dispatch')
 parser.add_argument('--port', type=int, default=18080)
@@ -21,6 +21,7 @@ sys.path.insert(0,str(ROOT/'os'))
 # Hold this lock for the whole process so recovery never runs beside another local server.
 import fcntl
 local_root = ROOT/'.local/mega-backups'
+os.environ['AIRLINK_LOCAL_CONFIG_DIR'] = str(ROOT/'.local')
 local_root.mkdir(mode=0o700, parents=True, exist_ok=True)
 local_process_lock = (local_root/'server.lock').open('a')
 try:
@@ -41,6 +42,12 @@ if args.live and phone_password_file.is_file():
 phone_only_file = ROOT/'.local/client-portal-phone-only'
 if args.live and phone_only_file.is_file():
     os.environ.setdefault('AIRLINK_CLIENT_PHONE_ONLY', phone_only_file.read_text().strip())
+fib_manager_file = ROOT/'.local/fib-card-manager.json'
+if args.live and fib_manager_file.is_file():
+    fib_manager = json.loads(fib_manager_file.read_text())
+    os.environ.setdefault('AIRLINK_FIB_CARD_MANAGER_ID', str(fib_manager['id']))
+    os.environ.setdefault('AIRLINK_FIB_CARD_MANAGER_NAME', fib_manager['name'])
+    os.environ.setdefault('AIRLINK_FIB_SHARED_STOCK', 'true' if fib_manager.get('shared_stock') else 'false')
 from airlink import api
 from airlink.db import Base,engine,SessionLocal
 from airlink.models import (Role, User, Initialization, SAS4UserConnection,
@@ -172,7 +179,7 @@ async def preview_lifespan(app):
                     logging.error('Local alert iteration failed')
                 await asyncio.sleep(15)
         alert_task = asyncio.create_task(local_alerts())
-    print('AirLink local mode: ' + ('LIVE — real SAS4 and device monitoring' if args.live else 'DEMO — sample SAS4 data'), flush=True)
+    print('AirLink local mode: ' + ('LIVE — real AirLink and device monitoring' if args.live else 'DEMO — sample AirLink data'), flush=True)
     if args.no_automations:
         print('Background payments, messaging, cloud backups and alert dispatch: OFF', flush=True)
     try:
@@ -298,7 +305,7 @@ with SessionLocal() as db:
                 db.delete(saved)
     db.commit()
 
-# Local-preview-only SAS4 listing. Explicit device login uses the real API adapters.
+# Local-preview-only AirLink listing. Explicit device login uses the real API adapters.
 from airlink import sas4
 
 DEMO_ONLINE_USER = {

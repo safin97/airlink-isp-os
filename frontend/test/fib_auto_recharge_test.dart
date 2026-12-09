@@ -91,7 +91,7 @@ void main() {
           find.text(
             'After FIB verifies payment, your reserved card will automatically recharge this customer.',
           ),
-          findsOneWidget,
+          findsNothing,
         );
         expect(find.byKey(const ValueKey('bank-payment-qr')), findsOneWidget);
         final link = tester.widget<Link>(find.byType(Link));
@@ -107,6 +107,15 @@ void main() {
         );
         expect(find.text('Show recharge PIN'), findsNothing);
         expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('recharge-back')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('bank-payment-qr')), findsNothing);
+        expect(writes, isEmpty);
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('bank-payment-qr')), findsOneWidget);
+        expect(writes, isEmpty);
+        returned = null;
         status = 'activating';
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
@@ -119,6 +128,10 @@ void main() {
         expect(returned, isNull);
         status = 'completed';
         await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(returned, isNull);
+        expect(find.text('Recharge again'), findsOneWidget);
+        await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
         expect(returned, isTrue);
         expect(find.byType(Sas4Recharge), findsNothing);

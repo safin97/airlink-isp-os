@@ -1,4 +1,4 @@
-"""Direct SAS4 cards: account scoping, permissions, safe output and mutation contract."""
+"""Direct AirLink cards: account scoping, permissions, safe output and mutation contract."""
 from contextlib import contextmanager
 import json
 import httpx

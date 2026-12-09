@@ -1,6 +1,6 @@
-"""Direct SAS4 card-series management using the signed-in owner's connection.
+"""Direct AirLink card-series management using the signed-in owner's connection.
 
-Routes and permissions follow SAS4's cards/index and cards/list UI.
+Routes and permissions follow AirLink's cards/index and cards/list UI.
 Local saved FIB PIN inventory is intentionally independent of remote series.
 """
 import math
@@ -13,7 +13,7 @@ from .db import get_db
 from .models import audit
 from .security import owner
 
-router = APIRouter(prefix='/radius', tags=['SAS4 cards'])
+router = APIRouter(prefix='/radius', tags=['AirLink cards'])
 PERMISSIONS = {
     'cards': 'prm_cards_download',
     'suspend': 'prm_cards_suspend_release',
@@ -31,13 +31,13 @@ def allowed(permissions, action):
 
 def require(permissions, permission):
     if 'prm_managers_sysadmin' not in permissions and permission not in permissions:
-        raise HTTPException(403, 'Your SAS4 account does not have permission for this card operation.')
+        raise HTTPException(403, 'Your AirLink account does not have permission for this card operation.')
 
 
 def paginated(result, fields, page):
     rows = result.get('data')
     if not isinstance(rows, list) or len(rows) > 100 or any(not isinstance(row, dict) for row in rows):
-        raise sas4.SAS4Error('SAS4 returned an invalid card list.')
+        raise sas4.SAS4Error('AirLink returned an invalid card list.')
     try:
         total = int(result['total'])
         current = int(result.get('current_page', page))
@@ -45,7 +45,7 @@ def paginated(result, fields, page):
         if total < 0 or current < 1 or not 1 <= size <= 100:
             raise ValueError()
     except (KeyError, ValueError, TypeError) as exc:
-        raise sas4.SAS4Error('SAS4 returned invalid card pagination.') from exc
+        raise sas4.SAS4Error('AirLink returned invalid card pagination.') from exc
     return {'columns': [{'key': key, 'label': label} for key, label in fields],
             'rows': [{key: sas4_reports.cell(row, key) for key, _ in fields} for row in rows],
             'page': current, 'total': total, 'last_page': max(1, math.ceil(total / size))}
@@ -131,13 +131,13 @@ def action(data: SeriesAction, user=Depends(owner), db=Depends(get_db)):
                 remote = client.post(base + 'changeExpiry', headers=headers,
                     json=sas4.wire_payload({'series': [data.series], 'new_expiry': data.expiration.isoformat()}))
             else:
-                # SAS4 exposes these mutations as GET. AirLink exposes POST only.
+                # AirLink exposes these mutations as GET. AirLink exposes POST only.
                 remote = client.get(base + data.action + '/' + data.series, headers=headers)
             result = sas4.response_json(remote)
             if result.get('status') not in (200, '200'):
-                raise sas4.SAS4Error('SAS4 did not confirm this change.')
+                raise sas4.SAS4Error('AirLink did not confirm this change.')
         audit(db, user, 'sas4_cards.' + data.action + '.completed', data.series)
         db.commit()
         return {'ok': True}
     except sas4.SAS4Error as exc:
-        raise HTTPException(502, 'The change was not confirmed. Refresh the SAS4 series before trying again.') from exc
+        raise HTTPException(502, 'The change was not confirmed. Refresh the AirLink series before trying again.') from exc

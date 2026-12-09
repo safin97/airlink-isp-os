@@ -172,7 +172,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
         saved = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: AppText('User information saved to SAS4.')),
+        const SnackBar(content: AppText('User information saved to AirLink.')),
       );
       return true;
     } catch (e) {
@@ -224,7 +224,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
           !canEdit
               ? 'Read-only access'
               : !allowed
-              ? 'SAS4 permission required'
+              ? 'AirLink permission required'
               : changed
               ? 'Your edits stay unsaved'
               : 'Choose recharge type',
@@ -244,7 +244,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
         : kind == 'password'
         ? 'Leave blank to keep the current password'
         : kind == 'datetime'
-        ? 'YYYY-MM-DD HH:MM:SS • SAS4 server time'
+        ? 'YYYY-MM-DD HH:MM:SS • AirLink server time'
         : field['help'] as String?;
     final decoration = InputDecoration(
       labelText: tr(label),
@@ -578,7 +578,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
                     const SizedBox(height: 20),
                     Sas4InfoStrip(
                       text: editing
-                          ? 'Changes are saved to SAS4 when you select Save changes.'
+                          ? 'Changes are saved to AirLink when you select Save changes.'
                           : 'Select Edit to change user information.',
                     ),
                   ],

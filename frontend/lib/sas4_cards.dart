@@ -60,7 +60,7 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => managerError = 'SAS4 manager list unavailable');
+        setState(() => managerError = 'AirLink manager list unavailable');
       }
     }
   }
@@ -144,12 +144,12 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('SAS4 Radius series: $id'),
+                Text('AirLink Radius series: $id'),
                 const SizedBox(height: 12),
                 AppText(
                   action == 'delete'
-                      ? 'This permanently deletes the series in SAS4 Radius.'
-                      : 'This changes the series directly in SAS4 Radius.',
+                      ? 'This permanently deletes the series in AirLink Radius.'
+                      : 'This changes the series directly in AirLink Radius.',
                 ),
                 if (action == 'owner') ...[
                   const SizedBox(height: 16),
@@ -232,7 +232,7 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: AppText('SAS4 card series updated')),
+        const SnackBar(content: AppText('AirLink card series updated')),
       );
       await load(page: action == 'delete' ? 1 : result?['page'] as int? ?? 1);
     } catch (e) {
@@ -315,7 +315,7 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
         ],
         Sas4Panel(
           title: series == null
-              ? 'SAS4 Radius cards'
+              ? 'AirLink Radius cards'
               : '${tr('Series')}: $series',
           icon: Icons.credit_card_outlined,
           summary: result == null
@@ -337,7 +337,7 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const AppText(
-                'Live cards from your saved SAS4 Radius connection.',
+                'Live cards from your saved AirLink Radius connection.',
               ),
               const SizedBox(height: 16),
               Wrap(
@@ -436,7 +436,7 @@ class _Sas4CardsState extends State<Sas4Cards> with LanguageRebuild {
                   ),
                 ),
               if (result != null && rows.isEmpty)
-                const AppText('No SAS4 cards found.'),
+                const AppText('No AirLink cards found.'),
               if (rows.isNotEmpty)
                 Sas4Table(
                   child: DataTable(

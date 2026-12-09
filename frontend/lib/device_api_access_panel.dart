@@ -187,7 +187,7 @@ class _DeviceApiAccessPanelState extends State<DeviceApiAccessPanel> {
               decoration: InputDecoration(
                 labelText: scope == 'tower'
                     ? 'Choose tower'
-                    : 'Choose SAS4 manager',
+                    : 'Choose AirLink manager',
               ),
               items: (scope == 'tower' ? towers : managers)
                   .map(
@@ -260,7 +260,7 @@ class _DeviceApiAccessPanelState extends State<DeviceApiAccessPanel> {
               onChanged: busy ? null : (v) => setState(() => enabled = v),
             ),
             const AppText(
-              'Passwords are encrypted and never displayed. These are device logins, separate from SAS4 account passwords. ISP Card automatic readings continue using SNMP.',
+              'Passwords are encrypted and never displayed. These are device logins, separate from AirLink account passwords. ISP Card automatic readings continue using SNMP.',
             ),
             if (busy) const LinearProgressIndicator(),
             if (error != null)

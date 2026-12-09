@@ -1,6 +1,6 @@
 """Customer package selection; service changes happen only after verified payment."""
 from fastapi import HTTPException
-from . import sas4, radius_pin
+from . import sas4, fib_stock
 from .client_catalog import PLAN_NAMES
 
 
@@ -19,7 +19,7 @@ def validate_package(connection, password, customer_id, profile_id, expected_pro
         if plan is None:
             raise HTTPException(422, 'This package is not available for customer checkout.')
         if profile_id != expected_profile_id and not sas4.can_change_current_profile(record, permissions):
-            raise HTTPException(403, 'Your provider must enable SAS4 service profile changes before you can buy a different package.')
+            raise HTTPException(403, 'Your provider must enable AirLink service profile changes before you can buy a different package.')
         return {'profile_id': profile_id, 'name': plan['name']}
 
 
@@ -28,12 +28,12 @@ def quote(customer_id, profile_id, actor, db):
     try:
         current = sas4.fetch_recharge(connection, password, customer_id)
         plan = validate_package(connection, password, customer_id, profile_id, current['profile_id'], current['expiration'])
-        card = radius_pin.find_card(connection, password, profile_id, db)
+        card = fib_stock.quote_card(connection, password, profile_id, actor, db)
         return {'items': [{k: v for k, v in card.items() if k != 'pin'}] if card else [], 'package': plan}
     except (sas4.SAS4Error, ValueError) as exc:
         raise HTTPException(409, str(exc)) from exc
     except sas4.httpx.HTTPError:
-        raise HTTPException(502, 'SAS4 package availability could not be checked. Please try again.') from None
+        raise HTTPException(502, 'AirLink package availability could not be checked. Please try again.') from None
 
 
 def apply_paid_package(connection, password, order, db):
@@ -49,6 +49,6 @@ def apply_paid_package(connection, password, order, db):
     current = sas4.fetch_recharge(connection, password, order.sas4_user_id)
     if current['profile_id'] != target:
         raise sas4.SAS4Error('The paid package change could not be verified. Provider review is required.')
-    # SAS4 may adjust expiration on a profile change. Recharge against the newly verified snapshot.
+    # AirLink may adjust expiration on a profile change. Recharge against the newly verified snapshot.
     order.quote = {**order.quote, 'expiration': current['expiration'], 'profile_change_completed': True}
     db.commit()

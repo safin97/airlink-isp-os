@@ -2,7 +2,7 @@
 
 The **ISP card → Online users → Device type** column recognizes MikroTik, Ubiquiti (including M5/AC), Mimosa, Tenda, TP-Link, Ruijie / Reyee and Hikvision.
 
-With automatic device readings enabled in **My account → Customer device access**, the background collector checks only device IP addresses supplied by the signed-in account's SAS4 online sessions. Results remain isolated by account, SAS4 connection, customer and session. Disabling automatic device readings stops both identity and telemetry probes.
+With automatic device readings enabled in **My account → Customer device access**, the background collector checks only device IP addresses supplied by the signed-in account's AirLink online sessions. Results remain isolated by account, AirLink connection, customer and session. Disabling automatic device readings stops both identity and telemetry probes.
 
 - Configured read-only SNMP communities are tried using v2c and v1. The device's sysObjectID and sysDescr identify its manufacturer. Standard interface tables can provide Ethernet readings.
 - If SNMP is unavailable or identifies only a generic device, AirLink checks public HTTPS/HTTP login-page branding. This requires no device password. The HTTP and TLS verification preferences still apply. The check has a four-second budget, sends no login credentials and does not follow redirects to other hosts, ports or protocols.

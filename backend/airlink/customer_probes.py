@@ -1,4 +1,4 @@
-"""Bounded automatic probes of IPs obtained from the signed-in user's SAS4 list."""
+"""Bounded automatic probes of IPs obtained from the signed-in user's AirLink list."""
 import asyncio
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +19,7 @@ DEFAULTS = {'enabled': True, 'community': '', 'api_username': '', 'api_password'
 def configuration(db, user):
     obj = db.get(CustomerProbeSettings, user.id)
     # Managers use the owner's monitoring settings only on the server; their
-    # SAS4 customer scope and telemetry cache remain isolated.
+    # AirLink customer scope and telemetry cache remain isolated.
     if obj is None and user.role == 'manager':
         obj = (db.query(CustomerProbeSettings).join(User, User.id == CustomerProbeSettings.user_id)
                .filter(User.role == 'owner', User.active.is_(True))

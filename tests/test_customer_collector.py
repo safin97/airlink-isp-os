@@ -38,7 +38,7 @@ def test_collects_all_readings_without_browser_requests(client, owner, monkeypat
     for _ in range(3):
         service.poll_once()
     assert calls == [1] and len(probes.pending) == 40
-    # A full device queue must not stop SAS4 session and username refreshes.
+    # A full device queue must not stop AirLink session and username refreshes.
     probes.pending.update(('busy', n) for n in range(64))
     snapshots.retry_at.clear()
     service.poll_once(); service.poll_once()

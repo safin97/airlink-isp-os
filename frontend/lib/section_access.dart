@@ -43,6 +43,7 @@ const assignableSections = <String, String>{
 };
 const pageSections = <String, String>{
   ...operationalSections,
+  'card_system': 'Card System',
   'software_updates': 'Software Updates',
   'settings': 'Settings',
   'access_roles': 'Access Roles',
@@ -56,7 +57,6 @@ const ownerSections = <String, String>{
   ...pageSections,
   'diagnostics': 'Diagnostics',
   'my_account': 'My account',
-  'card_system': 'Card System',
 };
 const pinnedOwnerSections = {'access_roles', 'my_account'};
 

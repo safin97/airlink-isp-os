@@ -152,7 +152,7 @@ class _CustomerTelegramState extends State<CustomerTelegram> {
             if (message != null) Text(message!),
             if (widget.customerId == null) ...[
               const Text(
-                'Save the shared owner bot token here. All linked customers receive notifications from this bot, including activations by managers. To link customers, open ISP card → customer details → Customer Telegram. Configure the owner SAS4 connection in ISP card before saving the bot.',
+                'Save the shared owner bot token here. All linked customers receive notifications from this bot, including activations by managers. To link customers, open ISP card → customer details → Customer Telegram. Configure the owner AirLink connection in ISP card before saving the bot.',
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -200,7 +200,7 @@ class _CustomerTelegramState extends State<CustomerTelegram> {
                         TextField(
                           controller: timezone,
                           decoration: const InputDecoration(
-                            labelText: 'SAS4 expiry timezone',
+                            labelText: 'AirLink expiry timezone',
                             helperText: 'Example: Asia/Baghdad',
                           ),
                         ),

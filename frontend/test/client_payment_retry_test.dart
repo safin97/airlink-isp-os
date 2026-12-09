@@ -189,13 +189,14 @@ void main() {
       if (outcome == 'expired') {
         expect(quotes, 1);
         expect(accountReads, 2);
-        expect(find.text('Unused PIN available'), findsOneWidget);
+        expect(find.text('Selected package'), findsOneWidget);
+        expect(find.text('Choose package'), findsOneWidget);
         await tester.ensureVisible(find.text('Continue to FIB payment'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Continue to FIB payment'));
         await tester.pumpAndSettle();
         expect(creates, 1);
-        expect(find.text('Payment code: NEW-CODE'), findsOneWidget);
+        expect(find.text('Payment code: NEW-CODE'), findsNothing);
       } else {
         expect(quotes, 0);
         expect(find.text('Continue to FIB payment'), findsNothing);

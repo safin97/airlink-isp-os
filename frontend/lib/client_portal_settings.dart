@@ -140,7 +140,7 @@ class _ClientPortalSettingsState extends State<ClientPortalSettings> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const AppText(
-        'Customers sign in with their SAS4 PPPoE account and recharge only their own service. Your saved SAS4 connection and FIB merchant settings are used.',
+        'Customers sign in with their AirLink PPPoE account and recharge only their own service. Your saved AirLink connection and FIB merchant settings are used.',
       ),
       if (busy)
         const Padding(

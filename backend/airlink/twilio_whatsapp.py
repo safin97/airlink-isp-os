@@ -110,7 +110,7 @@ def configure(data: SettingsInput, user=Depends(owner), db=Depends(get_db)):
         row = db.get(Settings, 1)
         connection = db.get(SAS4UserConnection, user.id)
         if not connection:
-            raise HTTPException(409, 'Connect your owner SAS4 account first.')
+            raise HTTPException(409, 'Connect your owner AirLink account first.')
         if not data.auth_token and (not row or row.user_id != user.id or row.config.get('account_sid') != data.account_sid):
             raise HTTPException(422, 'Enter your Twilio Auth Token.')
         config = data.model_dump(exclude={'auth_token'})
@@ -196,7 +196,7 @@ def check(user=Depends(owner), db=Depends(get_db)):
     with locked():
         row = configured(db)
         if not row:
-            raise HTTPException(409, 'Save Twilio WhatsApp and your SAS4 connection first.')
+            raise HTTPException(409, 'Save Twilio WhatsApp and your AirLink connection first.')
         if row.retry_at and aware(row.retry_at) > now():
             raise HTTPException(429, 'Twilio requested a cooldown. Try after the displayed time.')
         try:
@@ -268,10 +268,10 @@ def configure_customer(customer_id: int, data: CustomerInput, user=Depends(custo
         if not row:
             raise HTTPException(409, 'An owner must configure Twilio WhatsApp first.')
         record = customers.record_for(db, user, customer_id)
-        # The selected owner's SAS4 scope must refer to the same customer.
+        # The selected owner's AirLink scope must refer to the same customer.
         sender_record = customers.record_for(db, db.get(User, row.user_id), customer_id)
         if record.get('username') != sender_record.get('username') or customers.phone_hash(record) != customers.phone_hash(sender_record):
-            raise HTTPException(409, 'The owner and customer SAS4 records do not match.')
+            raise HTTPException(409, 'The owner and customer AirLink records do not match.')
         if not record.get('username') or not customers.phone_hash(record):
             raise HTTPException(422, 'Save a valid customer phone in ISP card first.')
         pref = db.get(Customer, (row.user_id, customer_id)) or Customer(user_id=row.user_id, customer_id=customer_id)
@@ -356,7 +356,7 @@ def scan_expiry(db, row):
             pref.last_error = None
         pref.last_checked, pref.next_check = now(), now() + timedelta(hours=1)
     except Exception:
-        pref.last_error, pref.next_check = 'Could not check customer expiry in SAS4.', now() + timedelta(minutes=5)
+        pref.last_error, pref.next_check = 'Could not check customer expiry in AirLink.', now() + timedelta(minutes=5)
     db.commit()
 
 
@@ -384,7 +384,7 @@ def deliver(db, event):
     data = payload(event)
     connection = db.get(SAS4UserConnection, actor.id)
     if not connection or connection.username != data['actor_connection']:
-        return cancel(db, event, 'The SAS4 connection changed.')
+        return cancel(db, event, 'The AirLink connection changed.')
     try:
         record = customers.record_for(db, actor, event.customer_id)
         if not matching(pref, record) or data['username'] != record.get('username') or data['phone_hash'] != customers.phone_hash(record):
@@ -418,7 +418,7 @@ def deliver(db, event):
     except Exception:
         event.attempts += 1
         event.status = 'failed' if event.attempts >= 5 else 'pending'
-        event.detail, event.next_attempt = 'Customer access could not be verified in SAS4.', now() + timedelta(minutes=5)
+        event.detail, event.next_attempt = 'Customer access could not be verified in AirLink.', now() + timedelta(minutes=5)
         db.commit()
         return
     # Persist before the HTTP request. A timeout/crash must not duplicate a receipt.

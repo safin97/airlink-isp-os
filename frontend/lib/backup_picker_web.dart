@@ -7,6 +7,8 @@ Future<BackupSelection?> pickBackupFile() => pickFile('.airlink');
 
 Future<BackupSelection?> pickUpdateFile() => pickFile('.airlink-update');
 
+Future<BackupSelection?> pickCsvFile() => pickFile('.csv,text/csv');
+
 Future<BackupSelection?> pickFile(String accept) async {
   final input = web.HTMLInputElement()
     ..type = 'file'

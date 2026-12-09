@@ -1,13 +1,17 @@
 """Owner's encrypted inventory of existing recharge card PINs."""
 import hashlib
 import hmac
+import csv
+import io
 import re
 from typing import Optional
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .config import settings
 from .db import get_db
 from .models import SavedRechargeCard, RechargeCardReservation, RechargePayment, audit
@@ -17,6 +21,14 @@ from .sas4_cards import router as radius_router
 
 router = APIRouter(prefix='/api/card-system', tags=['Card System'])
 router.include_router(radius_router)
+
+
+@router.get('/fib-source')
+def fib_source(user=Depends(owner)):
+    return {'manager_id': None if settings.fib_shared_stock else settings.fib_card_manager_id or None,
+            'manager_name': settings.fib_card_manager_name or str(settings.fib_card_manager_id),
+            'saved_pins_allowed': settings.fib_shared_stock or not bool(settings.fib_card_manager_id),
+            **({'shared_stock': True} if settings.fib_shared_stock else {})}
 
 
 class CardProfileInput(BaseModel):
@@ -45,6 +57,87 @@ class CardInput(CardProfileInput):
         if any(ord(char) < 32 for char in value):
             raise ValueError('Enter a valid card PIN')
         return value
+
+
+class CardCsvInput(CardProfileInput):
+    csv_text: str = Field(min_length=1, max_length=1048576, repr=False)
+
+
+def pin_fingerprint(user, pin):
+    return hmac.new(settings.encryption_key.encode(),
+                    ('recharge-card:' + user.id + ':' + pin).encode(), hashlib.sha256).hexdigest()
+
+
+def csv_cards(data, user, db):
+    """Validate the entire file before any writes; never return PINs in errors."""
+    try:
+        if len(data.csv_text.encode('utf-8')) > 1048576:
+            raise HTTPException(422, 'CSV files must be no larger than 1 MiB.')
+    except UnicodeEncodeError:
+        raise HTTPException(422, 'Use a UTF-8 CSV file.') from None
+    reader = csv.reader(io.StringIO(data.csv_text.lstrip('\ufeff'), newline=''), strict=True)
+    cards, seen, total = [], set(), 0
+    try:
+        header = next(reader, [])
+        header = [value.strip().lower() for value in header]
+        if 'pin' not in header or len(set(header)) != len(header) or set(header) - {'pin', 'label'}:
+            raise HTTPException(422, 'CSV needs a pin column and may include a label column. No other columns are supported.')
+        for values in reader:
+            if not values or all(not value.strip() for value in values):
+                continue
+            total += 1
+            if total > 5000:
+                raise HTTPException(422, 'Import at most 5,000 PIN rows at a time.')
+            line = reader.line_num
+            if len(values) != len(header):
+                raise HTTPException(422, f'CSV line {line}: column count does not match the header. No PINs were imported.')
+            try:
+                card = CardInput(**dict(zip(header, values)), profile_id=data.profile_id, price_iqd=data.price_iqd)
+                fingerprint = pin_fingerprint(user, card.pin)
+                card.pin.encode('utf-8')
+            except (ValidationError, UnicodeEncodeError):
+                raise HTTPException(422, f'CSV line {line}: use a PIN of 1–128 characters without control characters and a label of up to 120 characters. No PINs were imported.') from None
+            if fingerprint not in seen:
+                seen.add(fingerprint)
+                cards.append((card, fingerprint))
+    except csv.Error:
+        raise HTTPException(422, f'Invalid CSV near line {reader.line_num}. Check the quoting and columns. No PINs were imported.') from None
+    if not total:
+        raise HTTPException(422, 'CSV contains no PIN rows.')
+    existing = set()
+    fingerprints = list(seen)
+    for start in range(0, len(fingerprints), 500):
+        existing.update(db.scalars(select(SavedRechargeCard.pin_digest).where(
+            SavedRechargeCard.user_id == user.id,
+            SavedRechargeCard.pin_digest.in_(fingerprints[start:start + 500]))))
+    pending = [(card, fingerprint) for card, fingerprint in cards if fingerprint not in existing]
+    return pending, total
+
+
+@router.post('/import/preview')
+def preview_csv(data: CardCsvInput, user=Depends(owner), db=Depends(get_db)):
+    pending, total = csv_cards(data, user, db)
+    return {'total': total, 'ready': len(pending), 'duplicates': total - len(pending)}
+
+
+@router.post('/import')
+def import_csv(data: CardCsvInput, user=Depends(owner), db=Depends(get_db)):
+    pending, total = csv_cards(data, user, db)
+    insert = postgres_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert
+    imported = 0
+    encryption = cipher()
+    for start in range(0, len(pending), 100):
+        rows = [{'user_id': user.id, 'label': card.label, 'profile_id': card.profile_id,
+                 'price_iqd': card.price_iqd, 'encrypted_pin': encryption.encrypt(card.pin.encode()).decode(),
+                 'pin_digest': fingerprint} for card, fingerprint in pending[start:start + 100]]
+        # Concurrent/repeated imports skip existing PINs without overwriting
+        # prices, profiles or reservations. Every batch shares one transaction.
+        result = db.execute(insert(SavedRechargeCard).values(rows).on_conflict_do_nothing(
+            index_elements=['user_id', 'pin_digest']).returning(SavedRechargeCard.id))
+        imported += len(result.all())
+    audit(db, user, 'card_system.import', f'imported={imported};duplicates={total - imported}')
+    db.commit()
+    return {'total': total, 'imported': imported, 'duplicates': total - imported}
 
 
 def public(card, db):
@@ -86,17 +179,16 @@ def profiles(user=Depends(owner), db=Depends(get_db)):
         with sas4.sas4_session(connection, password) as (client, headers):
             rows = sas4.response_json(client.get(sas4.DEFAULT_SERVER + sas4.API_PATH + 'list/profile/0', headers=headers)).get('data')
             if not isinstance(rows, list):
-                raise sas4.SAS4Error('SAS4 profiles are unavailable')
+                raise sas4.SAS4Error('AirLink profiles are unavailable')
             return [{'id': row['id'], 'name': row.get('name', str(row['id']))} for row in rows
                     if isinstance(row, dict) and type(row.get('id')) is int and row['id'] > 0]
     except (sas4.SAS4Error, httpx.HTTPError) as exc:
-        raise HTTPException(502, 'SAS4 profiles are unavailable. Check your SAS4 connection.') from exc
+        raise HTTPException(502, 'AirLink profiles are unavailable. Check your AirLink connection.') from exc
 
 
 @router.post('', status_code=201)
 def add_card(data: CardInput, user=Depends(owner), db=Depends(get_db)):
-    fingerprint = hmac.new(settings.encryption_key.encode(),
-                           ('recharge-card:' + user.id + ':' + data.pin).encode(), hashlib.sha256).hexdigest()
+    fingerprint = pin_fingerprint(user, data.pin)
     card = SavedRechargeCard(user_id=user.id, label=data.label, profile_id=data.profile_id, price_iqd=data.price_iqd,
         encrypted_pin=cipher().encrypt(data.pin.encode()).decode(), pin_digest=fingerprint)
     db.add(card)

@@ -13,10 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update, or_
 from sqlalchemy.exc import IntegrityError
-from . import sas4, section_access, radius_pin
+from . import sas4, section_access, radius_pin, fib_stock
 from .db import get_db, SessionLocal
+from .config import settings
 from .models import (PaymentGateway, SharedPaymentGateway, PaymentGatewayAccess, RechargePayment, RechargeCardReservation,
-                     SavedRechargeCard, RadiusCardReservation, SAS4UserConnection, User, now, audit)
+                     SavedRechargeCard, RadiusCardReservation, SharedPinReservation, SAS4UserConnection, User, now, audit)
 from .security import cipher, aware, owner
 
 router = APIRouter(prefix='/api/payments', tags=['Payments'])
@@ -64,6 +65,7 @@ class PaymentInput(BaseModel):
     card_source: Literal['radius_pin', 'saved_pin'] = 'radius_pin'
     radius_card_id: Optional[int] = Field(default=None, ge=1)
     radius_series: Optional[str] = Field(default=None, min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')
+    package_profile_id: Optional[int] = Field(default=None, ge=1)
 
 
 def decoded(secret):
@@ -84,6 +86,8 @@ def can_use_gateway(db, user, provider):
     if not user.active:
         return False
     if user.role == 'owner':
+        return True
+    if provider == 'fib' and settings.fib_shared_stock and user.role == 'manager':
         return True
     access = gateway_access(db, provider)
     return access['access_mode'] == 'all' or (user.role == 'manager' and user.id in access['manager_ids'])
@@ -400,24 +404,45 @@ def public_order(order):
 
 
 @router.get('/users/{user_id}/radius-card')
-def radius_card_quote(user_id: int, user=Depends(sas4.sas4_access), db=Depends(get_db)):
+def radius_card_quote(user_id: int, user=Depends(sas4.sas4_access), db=Depends(get_db),
+                      package_profile_id: Optional[int] = None):
     section_access.require_any(user, ('fib_recharge',), db)
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
+    if package_profile_id is not None:
+        if package_profile_id < 1:
+            raise HTTPException(422, 'Invalid package profile')
+        from .client_packages import quote
+        return quote(user_id, package_profile_id, user, db)
     connection, password = sas4.local_user_connection(db, user)
     try:
         quote = sas4.fetch_recharge(connection, password, user_id)
         if not quote['methods'].get('card'):
-            raise HTTPException(403, 'SAS4 card recharge permission is required.')
-        card = radius_pin.find_card(connection, password, quote['profile_id'], db)
+            raise HTTPException(403, 'AirLink card recharge permission is required.')
+        card = fib_stock.quote_card(connection, password, quote['profile_id'], user, db)
         # PINs never leave the backend, even in checkout previews.
         return {'items': [{k: v for k, v in card.items() if k != 'pin'}] if card else []}
     except (sas4.SAS4Error, ValueError) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.get('/users/{user_id}/packages')
+def recharge_packages(user_id: int, user=Depends(sas4.sas4_access), db=Depends(get_db)):
+    section_access.require_any(user, ('fib_recharge',), db)
+    if user_id < 1:
+        raise HTTPException(422, 'Invalid AirLink user ID')
+    connection, password = sas4.local_user_connection(db, user)
+    try:
+        current = sas4.fetch_recharge(connection, password, user_id)
+        if not current['methods'].get('card'):
+            raise HTTPException(403, 'AirLink card recharge permission is required.')
+        return fib_stock.catalog(connection, password, user, db)
+    except (sas4.SAS4Error, httpx.HTTPError):
+        raise HTTPException(502, 'AirLink packages could not be loaded. Please try again.') from None
+
+
 def release_card(db, order):
-    for model in (RechargeCardReservation, RadiusCardReservation):
+    for model in (RechargeCardReservation, RadiusCardReservation, SharedPinReservation):
         reservation = db.scalar(select(model).where(model.payment_id == order.id))
         if reservation:
             db.delete(reservation)
@@ -425,14 +450,14 @@ def release_card(db, order):
 
 @router.post('/users/{user_id}')
 def begin_payment(user_id: int, data: PaymentInput, user=Depends(sas4.sas4_access), db=Depends(get_db)):
-    return begin_customer_payment(user_id, data, user, db)
+    return begin_customer_payment(user_id, data, user, db, package_profile_id=data.package_profile_id)
 
 
 def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
     if data.provider == 'fib':
         section_access.require_any(user, ('fib_recharge',), db, write=True)
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
     existing = db.get(RechargePayment, data.transaction_id)
     if existing:
         if existing.user_id != user.id or existing.sas4_user_id != user_id or existing.provider != data.provider:
@@ -442,6 +467,8 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
         RechargePayment.sas4_user_id == user_id, RechargePayment.status.in_(['creating', 'pending', 'activating', 'paid_review', 'creation_unknown', 'review_required'])).limit(1))
     if outstanding:
         return public_order(outstanding)
+    if data.provider == 'fib' and not settings.fib_shared_stock and settings.fib_card_manager_id and data.card_source != 'radius_pin':
+        raise HTTPException(409, 'FIB recharge uses only the configured manager’s unused cards in Card System. Refresh the AirLink card quote before paying.')
     config = shared_gateway(db, data.provider)
     if not config:
         raise HTTPException(409, 'This payment method is not configured. Ask the owner to complete Payment setup.')
@@ -449,41 +476,41 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
         raise HTTPException(403, 'This payment method is not assigned to your manager account. Ask the owner for access.')
     radius = data.provider == 'fib' and data.card_source == 'radius_pin'
     if data.provider == 'fib':
-        if not radius and not section_access.has_capability(user, 'card_system', db, write=True):
+        if not radius and not settings.fib_shared_stock and not section_access.has_capability(user, 'card_system', db, write=True):
             raise HTTPException(403, 'Owner access is required to issue cards from Card System.')
         amount = None  # Loaded from the reserved card, never from a customer-entered amount.
     connection, password = sas4.local_user_connection(db, user)
     try:
         quote = sas4.fetch_recharge(connection, password, user_id)
         if data.provider == 'fib' and not quote['methods'].get('card'):
-            raise HTTPException(403, 'SAS4 card recharge permission is required.')
+            raise HTTPException(403, 'AirLink card recharge permission is required.')
         if data.provider != 'fib' and not quote['methods']['credit']:
-            raise HTTPException(403, 'SAS4 manager balance activation permission is required for paid recharges.')
+            raise HTTPException(403, 'AirLink manager balance activation permission is required for paid recharges.')
         if data.provider != 'fib':
             amount = sas4.money(quote['customer_price'])
             cost = sas4.money(quote['manager_cost'])
             if quote['currency'] != 'IQD' or amount <= 0:
-                raise HTTPException(409, 'Bank payments require a positive SAS4 selling price in IQD.')
+                raise HTTPException(409, 'Bank payments require a positive AirLink selling price in IQD.')
             if amount < 1000 or amount != amount.to_integral_value():
                 raise HTTPException(409, 'FastPay requires a whole IQD amount of at least 1,000.')
             if amount != sas4.money(data.expected_amount) or cost != sas4.money(data.expected_cost):
                 raise HTTPException(409, 'Service details or price changed. Reopen recharge to review the new amount.')
             balance = str(quote.get('manager_balance') or '').replace('IQD', '').replace(',', '').strip()
             if sas4.money(balance) < cost:
-                raise HTTPException(409, 'SAS4 manager balance is insufficient. Top it up before accepting this payment.')
+                raise HTTPException(409, 'AirLink manager balance is insufficient. Top it up before accepting this payment.')
         if quote['profile_id'] != data.expected_profile_id or quote['expiration'] != data.expected_expiration:
             raise HTTPException(409, 'Service details or price changed. Reopen recharge to review the new amount.')
     except (ValueError, sas4.SAS4Error) as exc:
-        raise HTTPException(409, 'SAS4 price or balance could not be verified. No payment was created.') from exc
+        raise HTTPException(409, 'AirLink price or balance could not be verified. No payment was created.') from exc
     package = None
     if package_profile_id is not None:
-        if not radius:
-            raise HTTPException(422, 'Package selection requires FIB SAS4 card checkout.')
+        if data.provider != 'fib' or (not radius and not settings.fib_shared_stock):
+            raise HTTPException(422, 'Package selection requires FIB AirLink card checkout.')
         from .client_packages import validate_package
         try:
             package = validate_package(connection, password, user_id, package_profile_id, quote['profile_id'], quote['expiration'])
         except (sas4.SAS4Error, httpx.HTTPError):
-            raise HTTPException(409, 'SAS4 package details could not be verified. No payment was created.') from None
+            raise HTTPException(409, 'AirLink package details could not be verified. No payment was created.') from None
     order = RechargePayment(id=data.transaction_id, user_id=user.id, sas4_user_id=user_id, sas4_username=connection.username,
         provider=data.provider, environment=config.environment, encrypted_credentials=config.encrypted_credentials,
         status='creating', amount=str(amount), currency='IQD', quote={
@@ -505,34 +532,50 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
             return public_order(outstanding)
         if radius:
             if data.radius_card_id is None or data.radius_series is None:
-                raise HTTPException(409, 'Refresh the SAS4 card quote before paying.')
+                raise HTTPException(409, 'Refresh the AirLink card quote before paying.')
             try:
-                candidate = radius_pin.find_card(connection, password, package_profile_id if package else quote['profile_id'], db,
+                stock_connection, stock_password, stock_owner_id = connection, password, None
+                if settings.fib_shared_stock:
+                    stock_connection, stock_password, stock_owner_id = fib_stock.source_connection(db, connection, password)
+                candidate = radius_pin.find_card(stock_connection, stock_password, package_profile_id if package else quote['profile_id'], db,
                     card_id=data.radius_card_id, series=data.radius_series)
                 if not candidate:
-                    raise HTTPException(409, 'This SAS4 PIN is no longer available. Refresh before paying.')
+                    raise HTTPException(409, 'This AirLink PIN is no longer available. Refresh before paying.')
                 amount = sas4.money(candidate['price_iqd'])
                 if amount != sas4.money(data.expected_amount):
-                    raise HTTPException(409, 'The SAS4 card value changed. Refresh and review the amount.')
+                    raise HTTPException(409, 'The AirLink card value changed. Refresh and review the amount.')
             except (sas4.SAS4Error, ValueError) as exc:
-                raise HTTPException(409, 'SAS4 card availability or value could not be verified. No payment was created.') from exc
+                raise HTTPException(409, 'AirLink card availability or value could not be verified. No payment was created.') from exc
             order.amount = str(amount)
             order.quote = {**order.quote, 'fulfillment': 'radius_pin', 'auto_recharge': True,
                 'card_label': candidate['label'], 'profile': quote.get('profile'),
                 'radius_series': candidate['series'], 'radius_card_id': int(candidate['id'])}
+            if settings.fib_card_manager_id and not settings.fib_shared_stock:
+                order.quote = {**order.quote, 'radius_manager_id': settings.fib_card_manager_id}
+            if stock_owner_id:
+                order.quote = {**order.quote, 'stock_owner_id': stock_owner_id}
             if package:
                 order.quote = {**order.quote, 'profile': package['name'], 'profile_id': package['profile_id']}
                 if package['profile_id'] != quote['profile_id']:
                     order.quote = {**order.quote, 'previous_profile_id': quote['profile_id']}
 
         elif data.provider == 'fib':
+            target_profile = package['profile_id'] if package else quote['profile_id']
             cards = select(SavedRechargeCard).where(
-                SavedRechargeCard.user_id == user.id, SavedRechargeCard.profile_id == quote['profile_id'],
+                SavedRechargeCard.profile_id == target_profile,
                 SavedRechargeCard.price_iqd.is_not(None),
                 ~select(RechargeCardReservation.card_id).where(RechargeCardReservation.card_id == SavedRechargeCard.id).exists())
+            if not settings.fib_shared_stock:
+                cards = cards.where(SavedRechargeCard.user_id == user.id)
             if data.card_id:
                 cards = cards.where(SavedRechargeCard.id == data.card_id)
-            card = db.scalar(cards.order_by(SavedRechargeCard.created_at.desc(), SavedRechargeCard.id).limit(1).with_for_update())
+            if settings.fib_shared_stock:
+                if not data.card_id:
+                    raise HTTPException(409, 'Refresh the shared card quote before paying.')
+                selected = fib_stock.saved_card(db, target_profile, data.card_id, lock=True)
+                card = selected[0] if selected else None
+            else:
+                card = db.scalar(cards.order_by(SavedRechargeCard.created_at.desc(), SavedRechargeCard.id).limit(1).with_for_update())
             if not card or db.get(RechargeCardReservation, card.id):
                 raise HTTPException(409, 'No available card matches this customer profile. Assign a matching card in Card System and refresh.')
             try:
@@ -550,9 +593,21 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
                 raise HTTPException(409, 'This saved PIN cannot be read. Replace it before paying.') from None
             order.quote = {**order.quote, 'fulfillment': 'saved_pin', 'auto_recharge': True,
                            'card_label': card.label, 'profile': quote.get('profile')}
+            if settings.fib_shared_stock:
+                order.quote = {**order.quote, 'shared_saved_stock': True, 'card_owner_id': card.user_id}
+            if package:
+                order.quote = {**order.quote, 'profile': package['name'], 'profile_id': package['profile_id']}
+                if package['profile_id'] != quote['profile_id']:
+                    order.quote = {**order.quote, 'previous_profile_id': quote['profile_id']}
+        if data.provider == 'fib':
+            reserved_pin = candidate['pin'] if radius else pin
+            if fib_stock.pin_held(db, reserved_pin):
+                raise HTTPException(409, 'This PIN is already assigned to another payment. Refresh the card quote.')
         db.add(order)
         try:
             db.flush()
+            if data.provider == 'fib':
+                db.add(SharedPinReservation(pin_digest=fib_stock.digest(reserved_pin), payment_id=order.id))
             if radius:
                 db.add(RadiusCardReservation(source_key=radius_pin.source_key(int(candidate['id'])),
                     payment_id=order.id, series=candidate['series'], remote_card_id=int(candidate['id']),
@@ -664,8 +719,8 @@ def reconcile_order(db, order):
         return
     actor = db.get(User, order.user_id) if order.user_id else None
     connection = db.get(SAS4UserConnection, order.user_id) if order.user_id else None
-    if not actor or not actor.active or (auto_card and not radius and not section_access.has_capability(actor, 'card_system', db, write=True)) or (actor.role not in ('owner', 'manager') and section_access.role_policy(actor, db) is None) or not connection or connection.username != order.sas4_username:
-        order.status, order.detail = 'paid_review', 'Payment received. SAS4 account access changed; activation requires review.'
+    if not actor or not actor.active or (auto_card and not radius and not order.quote.get('shared_saved_stock') and not section_access.has_capability(actor, 'card_system', db, write=True)) or (actor.role not in ('owner', 'manager') and section_access.role_policy(actor, db) is None) or not connection or connection.username != order.sas4_username:
+        order.status, order.detail = 'paid_review', 'Payment received. AirLink account access changed; activation requires review.'
         db.commit()
         return
     if (actor.role == 'manager' or section_access.role_policy(actor, db) is not None) and 'isp_card' not in section_access.editable(actor, db):
@@ -681,12 +736,15 @@ def reconcile_order(db, order):
         if radius:
             reservation = db.scalar(select(RadiusCardReservation).where(RadiusCardReservation.payment_id == order.id))
             if not reservation:
-                raise PaymentError('The reserved SAS4 PIN is missing. Owner review is required.')
-            candidate = radius_pin.find_card(connection, password, order.quote['profile_id'], db,
+                raise PaymentError('The reserved AirLink PIN is missing. Owner review is required.')
+            stock_connection, stock_password = connection, password
+            if order.quote.get('stock_owner_id'):
+                stock_connection, stock_password, _ = fib_stock.source_connection(db, connection, password, order.quote['stock_owner_id'])
+            candidate = radius_pin.find_card(stock_connection, stock_password, order.quote['profile_id'], db,
                 card_id=reservation.remote_card_id, series=reservation.series, payment_id=order.id)
             if (not candidate or sas4.money(candidate['price_iqd']) != sas4.money(order.amount)
                     or candidate['pin'] != cipher().decrypt(reservation.encrypted_pin.encode()).decode()):
-                raise PaymentError('The reserved SAS4 PIN changed or was used outside AirLink. Owner review is required.')
+                raise PaymentError('The reserved AirLink PIN changed or was used outside AirLink. Owner review is required.')
             from .client_packages import apply_paid_package
             apply_paid_package(connection, password, order, db)
             request = sas4.CardRecharge(method='card', pin=candidate['pin'], transaction_id=order.id,
@@ -694,8 +752,11 @@ def reconcile_order(db, order):
         elif auto_card:
             reservation = db.scalar(select(RechargeCardReservation).where(RechargeCardReservation.payment_id == order.id))
             card = db.get(SavedRechargeCard, reservation.card_id) if reservation else None
-            if not card or card.user_id != actor.id or card.profile_id != order.quote['profile_id']:
+            expected_owner = order.quote.get('card_owner_id') if order.quote.get('shared_saved_stock') else actor.id
+            if not card or card.user_id != expected_owner or card.profile_id != order.quote['profile_id']:
                 raise PaymentError('Reserved card is unavailable or does not match the paid profile.')
+            from .client_packages import apply_paid_package
+            apply_paid_package(connection, password, order, db)
             request = sas4.CardRecharge(method='card', pin=cipher().decrypt(card.encrypted_pin.encode()).decode(),
                 transaction_id=order.id, expected_profile_id=order.quote['profile_id'], expected_expiration=order.quote['expiration'])
         else:
@@ -703,12 +764,12 @@ def reconcile_order(db, order):
                 expected_profile_id=order.quote['profile_id'], expected_expiration=order.quote['expiration'])
         activation_result = sas4.redeem_card(connection, password, order.sas4_user_id, request)
         if activation_result.get('recharged') is not True:
-            raise PaymentError('SAS4 did not confirm recharge.')
+            raise PaymentError('AirLink did not confirm recharge.')
         order.status, order.detail = 'completed', 'Payment verified and service recharged.'
         audit(db, actor, 'payment.recharge', order.id)
     except Exception:
         # Never repeat an activation after a timeout or uncertain result.
-        order.status, order.detail = 'paid_review', 'Payment received, but recharge was not confirmed. Check SAS4 before applying service again.'
+        order.status, order.detail = 'paid_review', 'Payment received, but recharge was not confirmed. Check AirLink before applying service again.'
     order.updated_at = now()
     db.commit()
     if order.status == 'completed':
@@ -764,6 +825,16 @@ def payment_status(order_id: str, user=Depends(sas4.sas4_access), db=Depends(get
     if not may_view_order(user, order):
         raise HTTPException(404, 'Payment not found')
     return public_order(order)
+
+
+@router.post('/orders/{order_id}/retry')
+def retry_payment(order_id: str, user=Depends(sas4.sas4_access), db=Depends(get_db)):
+    section_access.require_any(user, ('fib_recharge',), db, write=True)
+    order = db.scalar(select(RechargePayment).where(
+        RechargePayment.id == order_id, RechargePayment.user_id == user.id).with_for_update())
+    if not order or order.provider != 'fib':
+        raise HTTPException(404, 'Payment not found')
+    return prepare_payment_retry(db, order)
 
 
 @router.post('/orders/{order_id}/review-creation')
@@ -822,7 +893,7 @@ def process_pending(saved_pin_only=False):
         db.execute(update(RechargePayment).where(RechargePayment.status == 'creating', RechargePayment.updated_at < stale, scope)
             .values(status='creation_unknown', detail='Payment creation was interrupted. Check the merchant portal before retrying.'))
         db.execute(update(RechargePayment).where(RechargePayment.status == 'activating', RechargePayment.updated_at < stale, scope)
-            .values(status='paid_review', detail='Payment received; activation was interrupted. Check SAS4 before retrying.'))
+            .values(status='paid_review', detail='Payment received; activation was interrupted. Check AirLink before retrying.'))
         db.commit()
 
 

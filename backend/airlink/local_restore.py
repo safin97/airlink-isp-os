@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from cryptography.fernet import Fernet
 from cloud_backups.service import atomic, stamp
+from recovery.backup_scope import local_configuration, decode_local_configuration
 
 
 class LocalRestore:
@@ -20,6 +21,12 @@ class LocalRestore:
         if metadata.get('format') != 'airlink-local-sqlite-v1':
             raise ValueError('This is not a supported local AirLink backup')
         Fernet(metadata['encryption_key'].encode())
+        if 'local_configuration' in metadata:
+            decode_local_configuration(metadata['local_configuration'])
+            for name in metadata['local_configuration']:
+                path = self.root.parent/name
+                if path.is_symlink() or path.parent.is_symlink():
+                    raise ValueError('Local restore settings must not be symbolic links')
         with sqlite3.connect((directory/'database.sqlite').as_uri()+'?mode=ro', uri=True) as backup:
             if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
                 raise ValueError('SQLite backup integrity check failed')
@@ -71,7 +78,8 @@ class LocalRestore:
                     source.backup(target)
                 (destination/'database.sqlite').chmod(0o600)
             atomic(destination/'recovery.json', json.dumps({
-                'format': 'airlink-local-sqlite-v1', 'encryption_key': current_key}).encode())
+                'format': 'airlink-local-sqlite-v1', 'encryption_key': current_key,
+                'local_configuration': local_configuration(self.root.parent)}).encode())
             atomic(safety, str(destination).encode())
         else:
             destination = Path(safety.read_text())
@@ -88,6 +96,15 @@ class LocalRestore:
                 self.database.with_name(self.database.name+suffix).unlink(missing_ok=True)
             os.replace(replacement, self.database)
             atomic(self.key_file, metadata['encryption_key'].encode())
+            if 'local_configuration' in metadata:
+                for name, value in decode_local_configuration(metadata['local_configuration']).items():
+                    path = self.root.parent/name
+                    if path.is_symlink() or path.parent.is_symlink():
+                        raise ValueError('Local restore settings must not be symbolic links')
+                    if value is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        atomic(path, value)
             state_path = self.root/'restore.json'
             state = json.loads(state_path.read_text()) if state_path.exists() else {}
             state.update(status='completed', token=None, error=None, finished_at=stamp(),

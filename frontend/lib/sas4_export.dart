@@ -155,14 +155,14 @@ class _Sas4ExportDialogState extends State<Sas4ExportDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const AppText(
-                  'Exports every user your SAS4 connection can read, including offline and expired users. No SAS4 Export to Excel permission is required. The current search and page do not limit the export.',
+                  'Exports every user your AirLink connection can read, including offline and expired users. No AirLink Export to Excel permission is required. The current search and page do not limit the export.',
                 ),
                 const SizedBox(height: 12),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const AppText('Include passwords for SAS4 recovery'),
+                  title: const AppText('Include passwords for AirLink recovery'),
                   subtitle: const AppText(
-                    'Includes passwords only if SAS4 returns them. Hidden passwords cannot be recovered. Store password-containing files privately.',
+                    'Includes passwords only if AirLink returns them. Hidden passwords cannot be recovered. Store password-containing files privately.',
                   ),
                   value: includePasswords,
                   onChanged: busy || downloading || ready
@@ -171,7 +171,7 @@ class _Sas4ExportDialogState extends State<Sas4ExportDialog> {
                 ),
                 if (!includePasswords)
                   const AppText(
-                    'Without passwords, this is a users report. You must supply passwords before importing it into SAS4.',
+                    'Without passwords, this is a users report. You must supply passwords before importing it into AirLink.',
                   ),
                 if (!kIsWeb && widget.saveFile == null)
                   const AppText(
@@ -193,7 +193,7 @@ class _Sas4ExportDialogState extends State<Sas4ExportDialog> {
                     '${job!['total']} users ready. Download is available for 15 minutes.',
                   ),
                   if (recover)
-                    const AppText('Passwords are included for SAS4 import.'),
+                    const AppText('Passwords are included for AirLink import.'),
                 ],
                 if (saved)
                   const AppText(
@@ -215,19 +215,19 @@ class _Sas4ExportDialogState extends State<Sas4ExportDialog> {
                 ],
                 const SizedBox(height: 18),
                 const AppText(
-                  'Recover in SAS4',
+                  'Recover in AirLink',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
                 const AppText(
                   '1. Create matching service profiles and managers on the destination.\n'
-                  '2. Open SAS4 → Tools → Import Data and upload the Excel file.\n'
+                  '2. Open AirLink → Tools → Import Data and upload the Excel file.\n'
                   '3. Choose Users, match the column headers, and select Ignore Header.\n'
-                  '4. Review validation before importing. Enable Update Existing Records only if you intend to overwrite matching users and your SAS4 version supports it.',
+                  '4. Review validation before importing. Enable Update Existing Records only if you intend to overwrite matching users and your AirLink version supports it.',
                 ),
                 const SizedBox(height: 8),
                 const AppText(
-                  'Review the Recovery guide and Account status sheets. Disabled state, MAC locks, site assignments, billing, balances, quotas and session history need separate recovery. This is not a full SAS4 backup.',
+                  'Review the Recovery guide and Account status sheets. Disabled state, MAC locks, site assignments, billing, balances, quotas and session history need separate recovery. This is not a full AirLink backup.',
                 ),
                 TextButton.icon(
                   onPressed: () async {
@@ -243,7 +243,7 @@ class _Sas4ExportDialogState extends State<Sas4ExportDialog> {
                     }
                   },
                   icon: const Icon(Icons.open_in_new, size: 18),
-                  label: const AppText('Open SAS4'),
+                  label: const AppText('Open AirLink'),
                 ),
               ],
             ),

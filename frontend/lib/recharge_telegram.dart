@@ -126,7 +126,7 @@ class _RechargeTelegramSettingsState extends State<RechargeTelegramSettings> {
             controller: timezone,
             enabled: !busy,
             decoration: const InputDecoration(
-              labelText: 'SAS4 expiry timezone',
+              labelText: 'AirLink expiry timezone',
             ),
           ),
           NotificationMessageEditor(

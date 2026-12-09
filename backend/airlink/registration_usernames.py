@@ -15,7 +15,7 @@ from .wireless_clients import HISTORY_LIMIT, username, username_map
 
 
 def enrich(db, user, device, clients, timestamp, lookup):
-    """Keep SAS4 matches private to their account and connection, across restarts."""
+    """Keep AirLink matches private to their account and connection, across restarts."""
     candidates = [row for row in clients if not (
         row.get('pppoe_username') and row.get('pppoe_username_status') == 'matched')
         and row.get('pppoe_username_status') != 'ambiguous']

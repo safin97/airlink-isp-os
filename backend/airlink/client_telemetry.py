@@ -1,4 +1,4 @@
-"""Enrich SAS4 sessions with fresh SNMP readings from the matching customer IP."""
+"""Enrich AirLink sessions with fresh SNMP readings from the matching customer IP."""
 import math
 from sqlalchemy import select
 from .models import Device, Metric, now

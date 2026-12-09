@@ -88,7 +88,7 @@ def configure_expiry(data: ExpiryInput, user=Depends(accounts.owner), db=Depends
                 if (not sender or not sender.active or not has_capability(sender, 'telegram_bot', db, write=True) or not connection
                         or connection.username != selection.sas4_username
                         or accounts.public(state)['stage'] != 'connected' or state['profile']['id'] != selection.sender_id):
-                    raise HTTPException(409, 'Reconnect the selected owner Telegram and SAS4 accounts first.')
+                    raise HTTPException(409, 'Reconnect the selected owner Telegram and AirLink accounts first.')
             schedule = db.get(ExpirySchedule, 1) or ExpirySchedule(id=1)
             schedule.enabled, schedule.page, schedule.next_check = data.enabled, 1, now()
             schedule.last_error = None
@@ -138,7 +138,7 @@ def save_settings(data, user, db):
     state = accounts.read(account)
     connection = db.get(SAS4UserConnection, user.id)
     if accounts.public(state)['stage'] != 'connected' or not connection:
-        raise HTTPException(409, 'Connect your Telegram account and owner SAS4 account first.')
+        raise HTTPException(409, 'Connect your Telegram account and owner AirLink account first.')
     sender_id = state['profile']['id']
     if not selection:
         selection = Settings(id=1)
@@ -397,7 +397,7 @@ def deliver(db, event):
     actor_connection = db.get(SAS4UserConnection, actor.id)
     if (not sender_connection or sender_connection.username != selection.sas4_username
             or not actor_connection or actor_connection.username != data.get('actor_connection')):
-        cancel(event, 'SAS4 account connection changed.')
+        cancel(event, 'AirLink account connection changed.')
         db.commit()
         return
     try:
@@ -491,7 +491,7 @@ def deliver(db, event):
                     pass
             elif event.attempts >= 3:
                 event.status = 'failed'
-            event.detail = 'Notification is waiting for Telegram or SAS4 access.'
+            event.detail = 'Notification is waiting for Telegram or AirLink access.'
             event.next_attempt = now() + timedelta(seconds=min(wait, 86400))
         elif event.status == 'unconfirmed':
             event.detail = 'Telegram did not confirm delivery. Check the customer chat; this message will not be retried automatically.'
@@ -568,6 +568,6 @@ def scan_expiry(db):
         schedule.next_check = now() + timedelta(seconds=3600 if complete else 60)
         schedule.last_checked, schedule.last_error = now(), None
     except Exception:
-        schedule.last_error = 'Expiry check unavailable. Check the selected owner Telegram and SAS4 accounts.'
+        schedule.last_error = 'Expiry check unavailable. Check the selected owner Telegram and AirLink accounts.'
         schedule.next_check = now() + timedelta(minutes=5)
     db.commit()

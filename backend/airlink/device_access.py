@@ -1,4 +1,4 @@
-"""Owner-managed, encrypted device API credentials scoped to towers or SAS4 managers."""
+"""Owner-managed, encrypted device API credentials scoped to towers or AirLink managers."""
 import hashlib
 import json
 from typing import Literal, Optional
@@ -78,14 +78,14 @@ def save(data: LoginInput, user=Depends(owner), db=Depends(get_db)):
     else:
         connection = db.get(SAS4UserConnection, user.id)
         if not connection:
-            raise HTTPException(409, 'Set up SAS4 connection below Settings first')
+            raise HTTPException(409, 'Set up AirLink connection below Settings first')
         try:
             managers = sas4_reports.fetch_managers(connection, cipher().decrypt(connection.encrypted_password.encode()).decode())
         except sas4.SAS4Error as exc:
             raise HTTPException(502, str(exc)) from None
         manager = next((m for m in managers if str(m['id']) == data.target_id), None)
         if manager is None:
-            raise HTTPException(404, 'SAS4 manager not found in this connection')
+            raise HTTPException(404, 'AirLink manager not found in this connection')
         row, settings = load_settings(db, user)
         assignments = settings.setdefault('manager_device_api', {}).setdefault(connection_key(connection), {})
         old = assignments.get(data.target_id, {})

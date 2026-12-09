@@ -1,4 +1,4 @@
-"""SAS4 PIN checkout: live eligibility, amount integrity, holds and exactly-once use."""
+"""AirLink PIN checkout: live eligibility, amount integrity, holds and exactly-once use."""
 from contextlib import contextmanager
 from types import SimpleNamespace
 import json

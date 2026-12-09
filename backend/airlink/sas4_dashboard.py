@@ -1,4 +1,4 @@
-"""Account-scoped SAS4 dashboard snapshots collected without browser requests."""
+"""Account-scoped AirLink dashboard snapshots collected without browser requests."""
 import time
 from .online_sessions import OnlineSessions, connection_key
 from .models import SAS4UserConnection, now

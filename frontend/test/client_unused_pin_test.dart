@@ -54,18 +54,21 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(checks, 1);
-      expect(find.text('Checking AirLink for an unused PIN…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsWidgets);
       expect(
         tester
             .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Checking unused PIN…'),
+              find.widgetWithText(FilledButton, 'Please wait…'),
             )
             .onPressed,
         isNull,
       );
       quote.complete(http.Response('{"items":[]}', 200));
       await tester.pumpAndSettle();
-      expect(find.textContaining('No unused PIN is available'), findsOneWidget);
+      expect(
+        find.textContaining('No unused card is available'),
+        findsOneWidget,
+      );
       expect(
         tester
             .widget<FilledButton>(
@@ -75,6 +78,8 @@ void main() {
         isNull,
       );
       quote = Completer<http.Response>();
+      await tester.tap(find.byKey(const ValueKey('client-recharge-back')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('FIB Bank'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('FIB Bank'));
@@ -92,7 +97,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Unused PIN available'), findsOneWidget);
+      expect(find.text('Customer payment: 25000 IQD'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(
@@ -102,12 +107,15 @@ void main() {
         isNotNull,
       );
       quote = Completer<http.Response>();
+      await tester.tap(find.byKey(const ValueKey('client-recharge-back')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('FIB Bank'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('FIB Bank'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('Unused PIN available'), findsNothing);
+      expect(find.text('Customer payment: 25000 IQD'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsWidgets);
       quote.complete(http.Response('{"detail":"SAS4 unavailable"}', 502));
       await tester.pumpAndSettle();
       expect(checks, 3);

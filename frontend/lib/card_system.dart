@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'sas4_design.dart';
 import 'section_access.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_language.dart';
 import 'sas4_cards.dart';
+import 'backup_picker.dart' as file_picker;
+import 'backup_selection.dart';
+import 'backup_file.dart';
 
 class CardSystem extends StatefulWidget {
   final Api api;
@@ -15,6 +19,30 @@ class CardSystem extends StatefulWidget {
 
 class _CardSystemState extends State<CardSystem> with LanguageRebuild {
   bool saved = false;
+  String? fibManager;
+  bool sharedFibStock = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loadFibSource();
+  }
+
+  Future<void> loadFibSource() async {
+    if (!hasSection(widget.api.user ?? {}, 'card_system')) return;
+    try {
+      final source = await widget.api.request('/card-system/fib-source');
+      if (mounted && source is Map) {
+        setState(() => sharedFibStock = source['shared_stock'] == true);
+      }
+      if (mounted && source is Map && source['manager_id'] != null) {
+        setState(() => fibManager = source['manager_name'].toString());
+      }
+    } catch (_) {
+      // The backend enforces the stock policy even if this notice cannot load.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!hasSection(widget.api.user ?? {}, 'card_system')) {
@@ -37,8 +65,22 @@ class _CardSystemState extends State<CardSystem> with LanguageRebuild {
           style: TextStyle(fontSize: 14, color: Sas4Style.muted),
         ),
         const SizedBox(height: 22),
+        if (sharedFibStock) ...[
+          const Text(
+            'Shared FIB stock: authorized managers can recharge from saved/imported PINs and all card owners. Cards must match the package and have a price. PINs are reserved once and activated only after verified payment.',
+            style: TextStyle(color: Sas4Style.ink),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (fibManager != null) ...[
+          Text(
+            'FIB recharge source: $fibManager. Only unused cards from this manager are used. Saved/imported PINs are excluded from new FIB payments.',
+            style: const TextStyle(color: Sas4Style.ink),
+          ),
+          const SizedBox(height: 16),
+        ],
         Sas4Tabs(
-          labels: const ['SAS4 Radius', 'Saved FIB PINs'],
+          labels: const ['AirLink Radius', 'Saved FIB PINs'],
           selected: saved ? 1 : 0,
           onSelected: (index) => setState(() => saved = index == 1),
         ),
@@ -54,7 +96,8 @@ class _CardSystemState extends State<CardSystem> with LanguageRebuild {
 
 class SavedCardInventory extends StatefulWidget {
   final Api api;
-  const SavedCardInventory({super.key, required this.api});
+  final Future<BackupSelection?> Function()? csvPicker;
+  const SavedCardInventory({super.key, required this.api, this.csvPicker});
 
   @override
   State<SavedCardInventory> createState() => _SavedCardInventoryState();
@@ -75,6 +118,8 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
   bool busy = false;
   bool showPin = false;
   String? error;
+  String? importResult;
+  bool confirmingImport = false;
   bool get owner => hasSection(widget.api.user ?? {}, 'card_system');
 
   @override
@@ -110,7 +155,7 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
       if (mounted) {
         setState(
           () => profilesError =
-              'Profiles could not be loaded. Check your SAS4 connection and refresh.',
+              'Profiles could not be loaded. Check your AirLink connection and refresh.',
         );
       }
     }
@@ -160,6 +205,107 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
     });
   }
 
+  Future<void> importCsv() => run(() async {
+    if (!canEditSection(widget.api.user ?? {}, 'card_system')) return;
+    final selectedProfile = profileId;
+    final selectedPrice = selectedProfile == null ? null : price.text.trim();
+    if (selectedProfile != null && validatePrice(selectedPrice) != null) {
+      throw const FormatException('Enter a valid card price before importing.');
+    }
+    final file = await (widget.csvPicker ?? file_picker.pickCsvFile)();
+    if (file == null || !mounted) return;
+    if (file.size == 0 || file.size > 1048576) {
+      throw const FormatException(
+        'Choose a non-empty CSV file no larger than 1 MiB.',
+      );
+    }
+    final bytes = await file.read(0, file.size);
+    String csv;
+    try {
+      csv = utf8.decode(bytes);
+    } on FormatException {
+      throw const FormatException('Use a UTF-8 CSV file.');
+    }
+    final body = <String, dynamic>{
+      'csv_text': csv,
+      'profile_id': selectedProfile,
+      'price_iqd': selectedPrice,
+    };
+    final preview = await widget.api.request(
+      '/card-system/import/preview',
+      method: 'POST',
+      body: body,
+    );
+    if (!mounted) return;
+    setState(() => confirmingImport = true);
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const AppText('Import saved PINs?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(file.name),
+                const SizedBox(height: 12),
+                Text(
+                  '${preview['ready']} ${tr('new PINs')} · ${preview['duplicates']} ${tr('duplicates skipped')}',
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  selectedProfile == null
+                      ? tr('Unassigned — manual PIN use only')
+                      : '${tr('AirLink profile')}: ${profiles.where((p) => p['id'] == selectedProfile).firstOrNull?['name'] ?? selectedProfile} · $selectedPrice IQD',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const AppText('Cancel'),
+            ),
+            FilledButton(
+              onPressed: preview['ready'] == 0
+                  ? null
+                  : () => Navigator.pop(context, true),
+              child: const AppText('Import PINs'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => confirmingImport = false);
+    }
+    if (confirmed != true || !mounted) return;
+    final result = await widget.api.request(
+      '/card-system/import',
+      method: 'POST',
+      body: body,
+    );
+    if (!mounted) return;
+    setState(() {
+      offset = 0;
+      importResult =
+          '${result['imported']} ${tr('PINs imported')} · ${result['duplicates']} ${tr('duplicates skipped')}';
+    });
+    await fetch();
+  });
+
+  Future<void> downloadCsvTemplate() => run(
+    () => saveBackupFile(
+      Uint8List.fromList(
+        utf8.encode(
+          'pin,label\r\n000123456789,Example card - replace this row\r\n',
+        ),
+      ),
+      'airlink-saved-pins-template.csv',
+    ),
+  );
+
   String? validatePrice(String? value) {
     final text = (value ?? '').trim();
     final amount = double.tryParse(text);
@@ -178,7 +324,7 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
         initialValue: selected,
         isExpanded: true,
         decoration: InputDecoration(
-          labelText: tr('SAS4 profile'),
+          labelText: tr('AirLink profile'),
           border: const OutlineInputBorder(),
         ),
         items: [
@@ -324,7 +470,9 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppText('Save existing SAS4 recharge card PINs for later use.'),
+          const AppText(
+            'Save existing AirLink recharge card PINs for later use.',
+          ),
           const SizedBox(height: 20),
           Card.outlined(
             margin: EdgeInsets.zero,
@@ -425,7 +573,38 @@ class _SavedCardInventoryState extends State<SavedCardInventory>
               ),
             ),
           ),
-          if (busy) const LinearProgressIndicator(),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('import-saved-pins-csv'),
+                onPressed:
+                    busy ||
+                        !canEditSection(widget.api.user ?? {}, 'card_system')
+                    ? null
+                    : importCsv,
+                icon: const Icon(Icons.upload_file),
+                label: const AppText('Import CSV'),
+              ),
+              TextButton.icon(
+                onPressed: busy ? null : downloadCsvTemplate,
+                icon: const Icon(Icons.download_outlined),
+                label: const AppText('Download CSV template'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const AppText(
+            'CSV columns: pin and optional label. Up to 5,000 rows / 1 MiB. Use UTF-8 and keep PINs as text to preserve leading zeros. The selected profile and price above apply to all imported PINs. Existing PINs are skipped.',
+          ),
+          if (importResult != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(importResult!),
+            ),
+          if (busy && !confirmingImport) const LinearProgressIndicator(),
           if (error != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),

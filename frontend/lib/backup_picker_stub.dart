@@ -7,3 +7,7 @@ Future<BackupSelection?> pickBackupFile() async {
 Future<BackupSelection?> pickUpdateFile() async {
   throw UnsupportedError('Browse update files from the AirLink web dashboard.');
 }
+
+Future<BackupSelection?> pickCsvFile() async {
+  throw UnsupportedError('Import CSV files from the AirLink web dashboard.');
+}

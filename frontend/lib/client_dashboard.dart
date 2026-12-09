@@ -4,7 +4,7 @@ import 'app_language.dart';
 import 'branding.dart';
 import 'client_dashboard_style.dart';
 
-/// SAS4 timestamps without an offset use the ISP's Iraq time zone.
+/// AirLink timestamps without an offset use the ISP's Iraq time zone.
 DateTime? clientSubscriptionExpiry(dynamic value) {
   var text = value?.toString().trim() ?? '';
   if (text.isEmpty) return null;
@@ -44,6 +44,7 @@ class ClientDashboard extends StatefulWidget {
 
 class ClientDashboardState extends State<ClientDashboard> {
   final rechargeKey = GlobalKey();
+  final accountKey = GlobalKey();
   Timer? ticker;
   @override
   void initState() {
@@ -82,6 +83,8 @@ class ClientDashboardState extends State<ClientDashboard> {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${date.year}-${two(date.month)}-${two(date.day)} · ${two(date.hour)}:${two(date.minute)}';
   }
+
+  void showAccount() => reveal(accountKey);
 
   void showRecharge() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (mounted) reveal(rechargeKey);
@@ -264,6 +267,7 @@ class ClientDashboardState extends State<ClientDashboard> {
         ? clientMuted
         : clientColor(0xff69efc5, 0xff087858);
     return ClientGlass(
+      key: accountKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

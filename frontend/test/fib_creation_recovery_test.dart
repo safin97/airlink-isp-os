@@ -37,6 +37,8 @@ void main() {
                 'environment': 'production',
                 'detail': 'FIB rejected the merchant credentials.',
               };
+            } else if (request.url.path.endsWith('/retry')) {
+              result = {'payment': order, 'can_retry': true};
             } else {
               expect(request.url.path.endsWith('/review-creation'), isTrue);
               expect(jsonDecode(request.body), {'confirmed_not_created': true});
@@ -126,7 +128,7 @@ void main() {
       expect(find.text('Continue to FIB payment'), findsOneWidget);
       expect(
         writes.length,
-        2,
+        3,
       ); // No automatic charge on review, testing, or retry preparation.
       expect(tester.takeException(), isNull);
     },

@@ -72,7 +72,7 @@ class _Sas4ConnectionState extends State<Sas4Connection> with LanguageRebuild {
       setState(() {
         configured = true;
         password.clear();
-        message = 'Connection saved. Checking SAS4…';
+        message = 'Connection saved. Checking AirLink…';
       });
       final clientsAllowed = hasSection(widget.api.user!, 'isp_card');
       final data = await widget.api.request(
@@ -106,7 +106,7 @@ class _Sas4ConnectionState extends State<Sas4Connection> with LanguageRebuild {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const AppText(
-          'SAS4 connection',
+          'AirLink connection',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
@@ -118,7 +118,7 @@ class _Sas4ConnectionState extends State<Sas4Connection> with LanguageRebuild {
         TextFormField(
           controller: username,
           enabled: !busy && canEdit,
-          decoration: InputDecoration(labelText: tr('SAS4 manager username')),
+          decoration: InputDecoration(labelText: tr('AirLink manager username')),
           validator: (value) =>
               value == null || value.trim().isEmpty ? 'Required' : null,
         ),
@@ -128,7 +128,7 @@ class _Sas4ConnectionState extends State<Sas4Connection> with LanguageRebuild {
           enabled: !busy && canEdit,
           obscureText: true,
           decoration: InputDecoration(
-            labelText: tr('SAS4 manager password'),
+            labelText: tr('AirLink manager password'),
             helperText: configured
                 ? 'Leave blank to keep the saved password for this username.'
                 : 'Stored encrypted on the AirLink server.',
@@ -141,7 +141,7 @@ class _Sas4ConnectionState extends State<Sas4Connection> with LanguageRebuild {
         FilledButton.icon(
           onPressed: busy || !canEdit ? null : save,
           icon: const Icon(Icons.link),
-          label: const AppText('Save SAS4 connection'),
+          label: const AppText('Save AirLink connection'),
         ),
         if (busy)
           const Padding(

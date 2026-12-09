@@ -1,4 +1,4 @@
-"""Read-only, paginated SAS4 financial reports using each account's saved connection."""
+"""Read-only, paginated AirLink financial reports using each account's saved connection."""
 import math
 from datetime import date
 from typing import Optional, Literal
@@ -9,8 +9,8 @@ from .db import get_db
 from .models import SAS4UserConnection
 from .security import cipher
 
-router = APIRouter(prefix='/api/integrations/sas4/reports', tags=['SAS4 reports'])
-# Routes and fields verified against the SAS4 report UI and read-only API responses.
+router = APIRouter(prefix='/api/integrations/sas4/reports', tags=['AirLink reports'])
+# Routes and fields verified against the AirLink report UI and read-only API responses.
 REPORTS = {
     'activations': ('Activations', 'index/activations', 'id', [
         ('created_at', 'Date'), ('user_details.username', 'Username'),
@@ -48,7 +48,7 @@ def fetch_report(connection, password, report, page=1, search='', date_start=Non
         return fetch_statistics(connection, password, period, year, month, page, transport, manager_id)
     payload = {'page': page, 'count': 25, 'sortBy': sort, 'direction': 'desc', 'search': search, 'manager_id': manager_id}
     if report == 'system-cards':
-        # SAS4 card series use parent_id for the owner filter, not manager_id.
+        # AirLink card series use parent_id for the owner filter, not manager_id.
         payload.pop('manager_id')
         payload.update(parent_id=manager_id, type=-1, profile_id=-1)
     if report == 'money-transfers':
@@ -62,7 +62,7 @@ def fetch_report(connection, password, report, page=1, search='', date_start=Non
                                                headers=headers, json=sas4.wire_payload(payload)))
     rows = result.get('data')
     if not isinstance(rows, list) or len(rows) > 100 or any(not isinstance(row, dict) for row in rows):
-        raise sas4.SAS4Error('SAS4 returned an invalid report.')
+        raise sas4.SAS4Error('AirLink returned an invalid report.')
     try:
         total = int(result['total'])
         current = int(result.get('current_page', page))
@@ -70,8 +70,8 @@ def fetch_report(connection, password, report, page=1, search='', date_start=Non
         if total < 0 or current < 1 or not 1 <= per_page <= 100:
             raise ValueError()
     except (KeyError, ValueError, TypeError) as exc:
-        raise sas4.SAS4Error('SAS4 returned invalid report pagination.') from exc
-    # Never return raw nested SAS4 records, card PINs or API credentials.
+        raise sas4.SAS4Error('AirLink returned invalid report pagination.') from exc
+    # Never return raw nested AirLink records, card PINs or API credentials.
     return {'report': report, 'title': title,
             'columns': [{'key': key, 'label': label} for key, label in fields],
             'rows': [{key: cell(row, key) for key, _ in fields} for row in rows],
@@ -89,22 +89,22 @@ def fetch_statistics(connection, password, period, year, month, page=1, transpor
                                                headers=headers, json=sas4.wire_payload(payload)))
     data, profiles = result.get('data'), result.get('profiles')
     if not isinstance(data, list) or not isinstance(profiles, list) or len(data) > 50000:
-        raise sas4.SAS4Error('SAS4 returned invalid activation statistics.')
+        raise sas4.SAS4Error('AirLink returned invalid activation statistics.')
     names = {str(p['id']): cell(p, 'name') for p in profiles if isinstance(p, dict) and 'id' in p}
     key = 'day' if period == 'daily' else 'month'
     rows = []
     for row in data:
         if not isinstance(row, dict):
-            raise sas4.SAS4Error('SAS4 returned invalid activation statistics.')
+            raise sas4.SAS4Error('AirLink returned invalid activation statistics.')
         bucket, total = sas4.summary_number(row.get(key)), sas4.summary_number(row.get('total'))
         if total is None or (row.get(key) is not None and
                 (bucket is None or not 1 <= bucket <= (31 if key == 'day' else 12))):
-            raise sas4.SAS4Error('SAS4 returned invalid activation counts.')
-        # Monthly SAS4 responses cover the whole year, including annual rollups.
+            raise sas4.SAS4Error('AirLink returned invalid activation counts.')
+        # Monthly AirLink responses cover the whole year, including annual rollups.
         if period == 'monthly' and bucket != month:
             continue
         profile = row.get('profile_id')
-        # SAS4 includes SQL rollup rows with a null day/month: retain them as totals.
+        # AirLink includes SQL rollup rows with a null day/month: retain them as totals.
         label = 'Total' if bucket is None else (f'{year:04d}-{month:02d}-{bucket:02d}' if key == 'day' else f'{year:04d}-{bucket:02d}')
         rows.append({'period': label,
                      'profile': 'Total' if profile is None else names.get(str(profile), str(profile)), 'activations': total})
@@ -127,7 +127,7 @@ def fetch_managers(connection, password, transport=None):
         result = sas4.response_json(client.get(sas4.DEFAULT_SERVER + sas4.API_PATH + 'index/manager', headers=headers))
     rows = result.get('data')
     if not isinstance(rows, list):
-        raise sas4.SAS4Error('SAS4 manager list is unavailable.')
+        raise sas4.SAS4Error('AirLink manager list is unavailable.')
     managers = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -143,12 +143,12 @@ def fetch_managers(connection, password, transport=None):
 def read_managers(user=Depends(sas4.sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Set up SAS4 connection below Settings before choosing a manager')
+        raise HTTPException(409, 'Set up AirLink connection below Settings before choosing a manager')
     try:
         password = cipher().decrypt(connection.encrypted_password.encode()).decode()
         return fetch_managers(connection, password)
     except InvalidToken as exc:
-        raise HTTPException(503, 'Save your SAS4 password again in SAS4 connection below Settings') from exc
+        raise HTTPException(503, 'Save your AirLink password again in AirLink connection below Settings') from exc
     except sas4.SAS4Error as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -160,18 +160,18 @@ def read_report(report: str, page: int = Query(1, ge=1, le=1000000),
                 period: Literal['daily', 'monthly'] = 'daily', year: Optional[int] = Query(None, ge=2017, le=2100),
                 month: Optional[int] = Query(None, ge=1, le=12), manager_id: int = Query(-1, ge=-1), user=Depends(sas4.sas4_access), db=Depends(get_db)):
     if manager_id == 0:
-        raise HTTPException(422, 'Choose a valid SAS4 manager')
+        raise HTTPException(422, 'Choose a valid AirLink manager')
     if report not in REPORTS:
-        raise HTTPException(404, 'Unknown SAS4 report')
+        raise HTTPException(404, 'Unknown AirLink report')
     if date_start and date_end and date_start > date_end:
         raise HTTPException(422, 'From date must be before or equal to To date')
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Set up SAS4 connection below Settings to view reports')
+        raise HTTPException(409, 'Set up AirLink connection below Settings to view reports')
     try:
         password = cipher().decrypt(connection.encrypted_password.encode()).decode()
         return fetch_report(connection, password, report, page, search, date_start, date_end, operation, period, year, month, manager_id=manager_id)
     except InvalidToken as exc:
-        raise HTTPException(503, 'Save your SAS4 password again in SAS4 connection below Settings') from exc
+        raise HTTPException(503, 'Save your AirLink password again in AirLink connection below Settings') from exc
     except sas4.SAS4Error as exc:
         raise HTTPException(502, str(exc)) from exc

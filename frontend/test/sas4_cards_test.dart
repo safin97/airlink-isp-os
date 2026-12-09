@@ -86,7 +86,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('SAS4 Radius cards'), findsOneWidget);
+    expect(find.text('AirLink Radius cards'), findsOneWidget);
     expect(find.text('SERIES-1'), findsOneWidget);
     expect(find.byKey(const ValueKey('saved-card-pin')), findsNothing);
     await tester.enterText(

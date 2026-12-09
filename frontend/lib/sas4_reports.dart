@@ -173,7 +173,7 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => managerError = 'SAS4 manager list unavailable');
+        setState(() => managerError = 'AirLink manager list unavailable');
       }
     }
   }
@@ -309,7 +309,7 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
     return Sas4Page(
       title: 'Reports',
       subtitle: 'Review activations, collections and card performance.',
-      panelTitle: 'SAS4 Reports',
+      panelTitle: 'AirLink Reports',
       overview: result == null
           ? null
           : Sas4SummaryGrid(
@@ -558,7 +558,7 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
                             focusNode: focusNode,
                             enabled: !busy,
                             decoration: InputDecoration(
-                              labelText: tr('SAS4 manager'),
+                              labelText: tr('AirLink manager'),
                               hintText: tr('All managers'),
                               helperText: tr('Type at least 2 letters'),
                               errorText: managerError,
@@ -595,7 +595,7 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
               child: AppText(
-                'Live card series from SAS4 Radius. Filter by owner using SAS4 manager.',
+                'Live card series from AirLink Radius. Filter by owner using AirLink manager.',
               ),
             ),
           if (busy) const LinearProgressIndicator(),

@@ -114,7 +114,7 @@ void main() {
             } else if (request.url.path.endsWith('/payments/users/7')) {
               data = [];
             } else if (request.url.path.endsWith('/radius-card')) {
-              expect(request.url.queryParameters['profile_id'], '3');
+              expect(request.url.queryParameters, isEmpty);
               data = {'items': cards, 'total': cards.length};
             } else {
               data = {
@@ -137,12 +137,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('recharge-method-fib')));
-        await tester.pumpAndSettle();
         expect(find.text('Customer payment: Unavailable IQD'), findsOneWidget);
         expect(
           find.text(
-            'No unused SAS4 Radius card matches this profile. Add unused cards in SAS4 Radius, then refresh.',
+            'No unused card is available for this package. Choose another package or contact your provider.',
           ),
           findsOneWidget,
         );

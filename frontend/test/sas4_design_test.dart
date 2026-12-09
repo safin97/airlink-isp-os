@@ -221,7 +221,7 @@ void main() {
   });
   for (final width in [360.0, 1440.0]) {
     for (final direction in TextDirection.values) {
-      testWidgets('SAS4 shell navigation $width $direction', (tester) async {
+      testWidgets('AirLink shell navigation $width $direction', (tester) async {
         await tester.binding.setSurfaceSize(Size(width, 1100));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final api = fixture()
@@ -299,7 +299,7 @@ void main() {
           await tester.tap(find.byIcon(Icons.menu));
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.byKey(const ValueKey('isp-card-system')));
+        await tester.tap(find.widgetWithText(ListTile, 'Card System'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Saved FIB PINs'));
         await tester.pumpAndSettle();
@@ -320,7 +320,7 @@ void main() {
       'saved',
       'details',
     ]) {
-      testWidgets('SAS4 $screen fits at $width without changing data', (
+      testWidgets('AirLink $screen fits at $width without changing data', (
         tester,
       ) async {
         await tester.binding.setSurfaceSize(Size(width, 1100));

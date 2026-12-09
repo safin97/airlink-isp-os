@@ -524,7 +524,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads, 0);
     expect(find.text('Device login — default credentials'), findsNothing);
-    expect(find.text('Automatic — SAS4 manager login'), findsNothing);
+    expect(find.text('Automatic — AirLink manager login'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('login-profile-auto')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Temporary username and password').last);

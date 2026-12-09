@@ -159,7 +159,7 @@ class _WirelessClientsDialogState extends State<WirelessClientsDialog> {
               if (rows.isNotEmpty &&
                   data!['username_lookup_status'] == 'not_configured')
                 const AppText(
-                  'For SAS4 matching, configure your SAS4 connection and enable ISP Card access.',
+                  'For AirLink matching, configure your AirLink connection and enable ISP Card access.',
                 ),
               if (rows.isEmpty)
                 AppText(

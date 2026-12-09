@@ -189,7 +189,7 @@ class _TwilioWhatsAppSettingsState extends State<TwilioWhatsAppSettings> {
       if (message != null) Text(message!),
       if (data['token_saved'] == true && data['selected_owner'] != true)
         const Text(
-          'Another account is selected. Enter your own Twilio Auth Token to select your SAS4 account.',
+          'Another account is selected. Enter your own Twilio Auth Token to select your AirLink account.',
         ),
       Text(
         data['verified_at'] != null
@@ -197,7 +197,7 @@ class _TwilioWhatsAppSettingsState extends State<TwilioWhatsAppSettings> {
             : 'Connection and templates have not been checked.',
       ),
       if (data['token_saved'] == true && data['account_ready'] != true)
-        const Text('Reconnect the selected owner SAS4 account before sending.'),
+        const Text('Reconnect the selected owner AirLink account before sending.'),
       if (data['retry_at'] != null)
         Text('Provider cooldown until: ${data['retry_at']}'),
       if (data['last_error'] != null) Text('${data['last_error']}'),
@@ -233,7 +233,7 @@ class _TwilioWhatsAppSettingsState extends State<TwilioWhatsAppSettings> {
               : 'Find the Auth Token in Twilio Console. It is stored encrypted.',
         ),
       ),
-      field('timezone', 'SAS4 expiry timezone'),
+      field('timezone', 'AirLink expiry timezone'),
       const SizedBox(height: 20),
       const Text(
         'Create and approve three text templates in Twilio Content Template Builder, then paste their HX Content SIDs below. The template controls the message text and language. Your Twilio sender must be enabled for WhatsApp; provider messaging charges apply.',

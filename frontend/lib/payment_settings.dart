@@ -298,7 +298,7 @@ class _PaymentSettingsState extends State<PaymentSettings>
               ),
               const SizedBox(height: 12),
               const AppText(
-                'Sandbox payments never recharge a real SAS4 account. Production payments recharge only after server verification.',
+                'Sandbox payments never recharge a real AirLink account. Production payments recharge only after server verification.',
                 style: TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 12),

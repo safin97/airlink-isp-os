@@ -22,7 +22,7 @@ class MeasuredTest extends ClientSpeedTest {
 }
 
 void main() {
-  test('SAS4 expiry honors explicit offsets and Iraq timestamps', () {
+  test('AirLink expiry honors explicit offsets and Iraq timestamps', () {
     expect(
       clientSubscriptionExpiry('2026-12-01 03:00:00'),
       DateTime.utc(2026, 12, 1),

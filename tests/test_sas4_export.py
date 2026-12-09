@@ -183,7 +183,7 @@ def ready_job(monkeypatch, key, include=True):
     exports.service.entries[token] = {
         'key': key, 'status': 'ready', 'data': exports.workbook([], [], include, 'radius-reader'),
         'processed': 0, 'total': 0, 'include_passwords': include,
-        'filename': 'airlink-sas4-users-test.xlsx', 'expires': time.monotonic() + 100,
+        'filename': 'airlink-users-test.xlsx', 'expires': time.monotonic() + 100,
     }
     return token
 
@@ -232,7 +232,7 @@ def test_completed_download_needs_no_vendor_request(client, owner, monkeypatch):
     path = '/api/integrations/sas4/client-exports'
     token = client.post(path, headers=owner, json={}).json()['id']
     def no_upstream(*args, **kwargs):
-        pytest.fail('A completed AirLink export must download without SAS4 permission or network requests')
+        pytest.fail('A completed AirLink export must download without AirLink permission or network requests')
     monkeypatch.setattr(sas4, 'sas4_session', no_upstream)
     result = client.get(path + '/' + token + '/file', headers=owner)
     assert result.status_code == 200 and result.headers['content-type'] == exports.MIME

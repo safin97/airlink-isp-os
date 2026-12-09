@@ -300,7 +300,7 @@ void main() {
         find.byType(TextFormField).at(1),
         'test-credential',
       );
-      await tester.tap(find.text('Save SAS4 connection'));
+      await tester.tap(find.text('Save AirLink connection'));
       await tester.pumpAndSettle();
       final save = requests.singleWhere((request) => request.method == 'PUT');
       expect(jsonDecode(save.body), {
@@ -323,7 +323,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(TextFormField), findsNothing);
-      expect(find.text('SAS4 connection'), findsNothing);
+      expect(find.text('AirLink connection'), findsNothing);
       for (final label in [
         'Total users',
         'Active users',
@@ -512,18 +512,18 @@ void main() {
     },
   );
 
-  testWidgets('technician cannot fetch SAS4 credentials or client data', (
+  testWidgets('technician cannot fetch AirLink credentials or client data', (
     tester,
   ) async {
     final api = Api(
       client: MockClient((request) async {
-        fail('Unexpected SAS4 request for a technician');
+        fail('Unexpected AirLink request for a technician');
       }),
     )..user = {'role': 'technician'};
     await tester.pumpWidget(MaterialApp(home: Sas4Clients(api: api)));
     await tester.pumpAndSettle();
     expect(
-      find.text('Manager access is required to connect and view SAS4 clients.'),
+      find.text('Manager access is required to connect and view AirLink clients.'),
       findsOneWidget,
     );
   });

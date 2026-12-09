@@ -1,4 +1,4 @@
-"""SAS4 integration using the vendor's published encrypted API protocol.
+"""AirLink integration using the vendor's published encrypted API protocol.
 Protocol reference: https://github.com/SnonoSystems/cryptojs_aes_python
 Profile edits and card recharge occur only through explicit, permission-checked requests.
 """
@@ -23,10 +23,10 @@ from .models import SAS4UserConnection, CustomerProbeSettings, now, audit
 from .security import cipher, current_user
 from .customer_probes import configuration as probe_configuration, service as customer_probe_service
 
-router = APIRouter(prefix='/api/integrations/sas4', tags=['SAS4'])
+router = APIRouter(prefix='/api/integrations/sas4', tags=['AirLink'])
 DEFAULT_SERVER = 'http://airlinkcom.online'
 API_PATH = '/admin/api/index.php/api/'
-# Public SAS4 wire-protocol constant, not an account credential.
+# Public AirLink wire-protocol constant, not an account credential.
 WIRE_PASSPHRASE = b'abcdefghijuklmno0123456789012345'
 
 
@@ -40,12 +40,12 @@ class ConnectionInput(BaseModel):
     def valid_username(cls, value):
         value = value.strip()
         if not value:
-            raise ValueError('SAS4 username is required')
+            raise ValueError('AirLink username is required')
         return value
 
 
 def wire_payload(data):
-    """CryptoJS/OpenSSL salted AES-256-CBC envelope required by SAS4."""
+    """CryptoJS/OpenSSL salted AES-256-CBC envelope required by AirLink."""
     salt = os.urandom(8)
     material = previous = b''
     while len(material) < 48:
@@ -72,33 +72,33 @@ def connection_error(exc):
         current = current.__cause__ or current.__context__
     if any(isinstance(item, ssl.SSLCertVerificationError) or
            'certificate_verify_failed' in str(item).lower() for item in chain):
-        return 'SAS4 HTTPS certificate verification failed. Check the AirLink PC date/time and the SAS4 server certificate.'
+        return 'AirLink HTTPS certificate verification failed. Check the AirLink PC date/time and the AirLink server certificate.'
     if any(isinstance(item, socket.gaierror) for item in chain):
         return 'The AirLink PC could not resolve airlinkcom.online. Check its DNS settings.'
     if isinstance(exc, httpx.TimeoutException):
-        return 'SAS4 timed out. Check connectivity from the AirLink PC to airlinkcom.online.'
+        return 'AirLink timed out. Check connectivity from the AirLink PC to airlinkcom.online.'
     if any(isinstance(item, ConnectionRefusedError) for item in chain):
-        return 'SAS4 refused the connection. Check the server web service and firewall access from the AirLink PC.'
+        return 'AirLink refused the connection. Check the server web service and firewall access from the AirLink PC.'
     if isinstance(exc, httpx.ConnectError):
-        return 'The AirLink PC could not reach SAS4 at ' + DEFAULT_SERVER + '. Check its gateway, DNS and firewall access.'
-    return 'The connection to SAS4 was interrupted. Check network access from the AirLink PC and the SAS4 web service.'
+        return 'The AirLink PC could not reach AirLink at ' + DEFAULT_SERVER + '. Check its gateway, DNS and firewall access.'
+    return 'The connection to AirLink was interrupted. Check network access from the AirLink PC and the AirLink web service.'
 
 
 def response_json(response, login=False):
     if response.status_code in (401, 403):
-        raise SAS4Error('SAS4 rejected access. Check the API account credentials and user-list permission.')
+        raise SAS4Error('AirLink rejected access. Check the API account credentials and user-list permission.')
     if not 200 <= response.status_code < 300:
-        raise SAS4Error(f'SAS4 returned HTTP {response.status_code}. Check the server URL and API availability.')
+        raise SAS4Error(f'AirLink returned HTTP {response.status_code}. Check the server URL and API availability.')
     if len(response.content) > 8 * 1024 * 1024:
-        raise SAS4Error('SAS4 response was too large. Reduce the client page size.')
+        raise SAS4Error('AirLink response was too large. Reduce the client page size.')
     try:
         data = response.json()
     except ValueError as exc:
-        raise SAS4Error('SAS4 did not return JSON. Check the server URL and API availability.') from exc
+        raise SAS4Error('AirLink did not return JSON. Check the server URL and API availability.') from exc
     if not isinstance(data, dict):
-        raise SAS4Error('SAS4 returned an unexpected response format.')
+        raise SAS4Error('AirLink returned an unexpected response format.')
     if data.get('status') in (False, 401, 403, '401', '403') or data.get('error'):
-        raise SAS4Error('SAS4 rejected the request. Check the credentials and account permissions.')
+        raise SAS4Error('AirLink rejected the request. Check the credentials and account permissions.')
     return data
 
 
@@ -130,13 +130,13 @@ def user_status(service, enabled, online):
 
 def client_record(row):
     if not isinstance(row, dict) or not isinstance(row.get('username'), str):
-        raise SAS4Error('SAS4 returned an invalid client record.')
+        raise SAS4Error('AirLink returned an invalid client record.')
     enabled = flag(row.get('enabled'))
     online = flag(row.get('online_status'))
     service = row.get('status')
     status = user_status(service, enabled, online)
     profile = row.get('profile_details')
-    # Explicit allow-list: SAS4 passwords, balances and other private fields never leave this adapter.
+    # Explicit allow-list: AirLink passwords, balances and other private fields never leave this adapter.
     return {'id': row.get('id'), 'username': row['username'],
             'name': ' '.join(str(row.get(k) or '') for k in ('firstname', 'lastname')).strip(),
             'profile': profile.get('name') if isinstance(profile, dict) else None,
@@ -154,7 +154,7 @@ def sas4_session(connection, password, transport=None):
                 'username': connection.username, 'password': password})), login=True)
             token = login.get('token')
             if not isinstance(token, str) or not token or len(token) > 16384:
-                raise SAS4Error('SAS4 login did not return a token. Check the API username and password.')
+                raise SAS4Error('AirLink login did not return a token. Check the API username and password.')
             yield client, {'Authorization': 'Bearer ' + token}
     except httpx.HTTPError as exc:
         raise SAS4Error(connection_error(exc)) from exc
@@ -162,7 +162,7 @@ def sas4_session(connection, password, transport=None):
 
 def online_record(row):
     if not isinstance(row, dict) or not isinstance(row.get('username'), str):
-        raise SAS4Error('SAS4 returned an invalid online-user record.')
+        raise SAS4Error('AirLink returned an invalid online-user record.')
     details = row.get('user_details')
     details = details if isinstance(details, dict) else {}
     nas = row.get('nas_details')
@@ -185,7 +185,7 @@ def fetch_clients(connection, password, page=1, search='', count=7, transport=No
                                'direction': 'asc', 'search': search})))
     rows = result.get('data')
     if not isinstance(rows, list) or len(rows) > 500:
-        raise SAS4Error('SAS4 returned an unexpected client list.')
+        raise SAS4Error('AirLink returned an unexpected client list.')
     try:
         total = int(result['total'])
         current = int(result.get('current_page', page))
@@ -193,7 +193,7 @@ def fetch_clients(connection, password, page=1, search='', count=7, transport=No
         if total < 0 or current < 1 or per_page < 1:
             raise ValueError()
     except (KeyError, ValueError, TypeError) as exc:
-        raise SAS4Error('SAS4 returned invalid pagination information.') from exc
+        raise SAS4Error('AirLink returned invalid pagination information.') from exc
     return {'clients': [(online_record if online else client_record)(row) for row in rows], 'total': total, 'page': current,
             'per_page': per_page, 'last_page': max(1, math.ceil(total / per_page)),
             'fetched_at': now().isoformat()}
@@ -218,12 +218,12 @@ def fetch_dashboard(connection, password, transport=None):
                 response = response_json(client.get(DEFAULT_SERVER + API_PATH + 'advancedDashboard/' + name, headers=headers))
                 data = response.get('data')
                 if not isinstance(data, dict) or response.get('status') not in (200, '200'):
-                    raise SAS4Error('SAS4 returned an unexpected dashboard response.')
+                    raise SAS4Error('AirLink returned an unexpected dashboard response.')
                 sections[name] = data
             except (SAS4Error, httpx.HTTPError):
-                warnings.append(f'SAS4 {name} data is unavailable. Check account permissions or try again.')
+                warnings.append(f'AirLink {name} data is unavailable. Check account permissions or try again.')
     if not sections:
-        raise SAS4Error('SAS4 dashboard data is unavailable. Check account permissions or try again.')
+        raise SAS4Error('AirLink dashboard data is unavailable. Check account permissions or try again.')
     subscribers = sections.get('subscribers', {})
     finance = sections.get('finance', {})
     balance = finance.get('balance')
@@ -249,7 +249,7 @@ def connection_status(connection):
 
 def sas4_access(user=Depends(current_user)):
     if user.role not in ('owner', 'manager') and section_access.role_policy(user) is None:
-        raise HTTPException(403, 'Manager access is required for SAS4 clients')
+        raise HTTPException(403, 'Manager access is required for AirLink clients')
     return user
 
 
@@ -312,7 +312,7 @@ def get_connection(user=Depends(sas4_access), db=Depends(get_db)):
 def save_connection(data: ConnectionInput, user=Depends(sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not data.password and (not connection or connection.username != data.username):
-        raise HTTPException(422, 'Enter the SAS4 password when adding a connection or changing its username')
+        raise HTTPException(422, 'Enter the AirLink password when adding a connection or changing its username')
     if connection is None:
         connection = SAS4UserConnection(user_id=user.id)
         db.add(connection)
@@ -330,12 +330,12 @@ def get_clients(page: int = Query(1, ge=1, le=1000000), search: str = Query('', 
                 user=Depends(sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Configure the SAS4 connection first')
+        raise HTTPException(409, 'Configure the AirLink connection first')
     try:
         password = cipher().decrypt(connection.encrypted_password.encode()).decode()
         return fetch_clients(connection, password, page, search)
     except InvalidToken as exc:
-        raise HTTPException(503, 'SAS4 credentials cannot be decrypted. Save the password again.') from exc
+        raise HTTPException(503, 'AirLink credentials cannot be decrypted. Save the password again.') from exc
     except SAS4Error as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -349,27 +349,27 @@ def resolve_user_by_username(username: str = Query(min_length=1, max_length=200)
             result = fetch_clients(connection, password, page=page, search=username, count=100)
             matches = [row for row in result['clients'] if row.get('username') == username]
             if len(matches) > 1:
-                raise HTTPException(409, 'SAS4 returned ambiguous usernames')
+                raise HTTPException(409, 'AirLink returned ambiguous usernames')
             if matches:
                 try:
                     user_id = int(str(matches[0].get('id')))
                 except (TypeError, ValueError):
-                    raise HTTPException(502, 'SAS4 did not supply a valid user ID') from None
+                    raise HTTPException(502, 'AirLink did not supply a valid user ID') from None
                 if user_id < 1:
-                    raise HTTPException(502, 'SAS4 did not supply a valid user ID')
+                    raise HTTPException(502, 'AirLink did not supply a valid user ID')
                 return {'id': user_id, 'username': username}
             if page >= result['last_page']:
                 break
     except SAS4Error as exc:
         raise HTTPException(502, str(exc)) from None
-    raise HTTPException(404, 'User information was not found in your SAS4 account. Search the Users List to retry.')
+    raise HTTPException(404, 'User information was not found in your AirLink account. Search the Users List to retry.')
 
 
 @router.get('/dashboard')
 def get_dashboard(user=Depends(sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Configure the SAS4 connection first')
+        raise HTTPException(409, 'Configure the AirLink connection first')
     from .sas4_dashboard import service as dashboards
     if dashboards.running:
         return dashboards.read(db, user)
@@ -377,7 +377,7 @@ def get_dashboard(user=Depends(sas4_access), db=Depends(get_db)):
         password = cipher().decrypt(connection.encrypted_password.encode()).decode()
         return fetch_dashboard(connection, password)
     except InvalidToken as exc:
-        raise HTTPException(503, 'SAS4 credentials cannot be decrypted. Save the password again.') from exc
+        raise HTTPException(503, 'AirLink credentials cannot be decrypted. Save the password again.') from exc
     except SAS4Error as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -394,7 +394,7 @@ def get_online_users(page: int = Query(1, ge=1, le=1000000), search: str = Query
                      user=Depends(sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Configure the SAS4 connection first')
+        raise HTTPException(409, 'Configure the AirLink connection first')
     from .online_sessions import service as sessions
     if sessions.running:
         result = sessions.page(db, user, page, search, count=count)
@@ -404,12 +404,12 @@ def get_online_users(page: int = Query(1, ge=1, le=1000000), search: str = Query
         result = fetch_clients(connection, password, page, search, count=count, online=True)
         return customer_probe_service.enrich(db, user, result)
     except InvalidToken as exc:
-        raise HTTPException(503, 'SAS4 credentials cannot be decrypted. Save the password again.') from exc
+        raise HTTPException(503, 'AirLink credentials cannot be decrypted. Save the password again.') from exc
     except SAS4Error as exc:
         raise HTTPException(502, str(exc)) from exc
 
 
-# Fields in SAS4's user form. Financial balances and session records are not profile settings.
+# Fields in AirLink's user form. Financial balances and session records are not profile settings.
 USER_FIELDS = {
     'username': ('Username', 'text', 'prm_users_rename'),
     'new_password': ('Password', 'password', None),
@@ -428,7 +428,7 @@ USER_FIELDS = {
     'notes': ('Notes', 'multiline', None),
     'enabled': ('Account enabled', 'switch', 'prm_users_enable_disable'),
     'profile_id': ('Service profile', 'select', 'prm_users_change_profile'),
-    'parent_id': ('SAS4 manager', 'select', 'prm_users_change_parent'),
+    'parent_id': ('AirLink manager', 'select', 'prm_users_change_parent'),
     'site_id': ('Site', 'select', 'prm_sites_management'),
     'group_id': ('Group', 'select', 'prm_groups_assign'),
     'auto_renew': ('Auto renew', 'switch', 'prm_users_auto_renew'),
@@ -489,7 +489,7 @@ class UserChanges(BaseModel):
                 try:
                     datetime.strptime(value, '%Y-%m-%d %H:%M:%S')
                 except ValueError as exc:
-                    raise ValueError('Expiry must be YYYY-MM-DD HH:MM:SS in SAS4 server time') from exc
+                    raise ValueError('Expiry must be YYYY-MM-DD HH:MM:SS in AirLink server time') from exc
             if key == 'static_ip' and value:
                 ipaddress.ip_address(value)
         return changes
@@ -520,7 +520,7 @@ def raw_user(client, headers, user_id):
     response = response_json(client.get(DEFAULT_SERVER + API_PATH + f'user/{user_id}', headers=headers))
     record = response.get('data')
     if response.get('status') not in (200, '200') or not isinstance(record, dict) or str(record.get('id')) != str(user_id):
-        raise SAS4Error('SAS4 user is unavailable or your account cannot access it.')
+        raise SAS4Error('AirLink user is unavailable or your account cannot access it.')
     return record
 
 
@@ -533,12 +533,12 @@ def user_information(client, headers, user_id, permissions):
         field = {'key': key, 'label': label, 'kind': kind, 'editable': editable,
                  'value': None if kind == 'password' else record.get(key)}
         if not editable:
-            field['reason'] = 'Requires SAS4 ' + (permission or 'prm_users_update') + ' permission.'
+            field['reason'] = 'Requires AirLink ' + (permission or 'prm_users_update') + ' permission.'
         if key == 'profile_id' and editable:
             editable = can_change_current_profile(record, permissions)
             field['editable'] = editable
             if not editable:
-                field['reason'] = 'Requires SAS4 prm_users_change_profile_active permission for an active user.'
+                field['reason'] = 'Requires AirLink prm_users_change_profile_active permission for an active user.'
             else:
                 field['help'] = 'The selected service profile takes effect when you save.'
         if kind == 'select':
@@ -552,13 +552,13 @@ def user_information(client, headers, user_id, permissions):
                 try:
                     data = response_json(client.get(DEFAULT_SERVER + API_PATH + route, headers=headers)).get('data')
                     if not isinstance(data, list):
-                        raise SAS4Error('SAS4 options unavailable')
+                        raise SAS4Error('AirLink options unavailable')
                     options = [{'value': row['id'], 'label': str(row.get(label_key) or row['id'])} for row in data if isinstance(row, dict) and 'id' in row]
                     if key in ('site_id', 'group_id'):
                         options.insert(0, {'value': None, 'label': 'None'})
                     field['options'] += [o for o in options if o['value'] != value]
                 except (SAS4Error, httpx.HTTPError):
-                    field.update(editable=False, reason='SAS4 choices are unavailable. Reopen this user to retry.')
+                    field.update(editable=False, reason='AirLink choices are unavailable. Reopen this user to retry.')
         fields.append(field)
     return {'id': record['id'], 'username': record.get('username'), 'fields': fields,
             'can_recharge': can_recharge(permissions),
@@ -575,15 +575,15 @@ def update_user(connection, password, user_id, changes, transport=None):
     with sas4_session(connection, password, transport) as (client, headers):
         permissions = user_permissions(client, headers)
         if any(not can_edit_user_field(key, permissions) for key in changes):
-            raise HTTPException(403, 'Your SAS4 account does not have permission to edit one or more selected fields.')
+            raise HTTPException(403, 'Your AirLink account does not have permission to edit one or more selected fields.')
         current = raw_user(client, headers, user_id)
         if 'profile_id' in changes:
             if not can_change_current_profile(current, permissions):
-                raise HTTPException(403, 'Your SAS4 account cannot change the service profile of an active user.')
+                raise HTTPException(403, 'Your AirLink account cannot change the service profile of an active user.')
             profiles = response_json(client.get(DEFAULT_SERVER + API_PATH + 'list/profile/0', headers=headers)).get('data')
             if not isinstance(profiles, list) or changes['profile_id'] not in {row.get('id') for row in profiles if isinstance(row, dict)}:
-                raise HTTPException(422, 'The selected service profile is unavailable to your SAS4 account.')
-        # SAS4 uses a full form update: preserve existing fields rather than blanking unrelated settings.
+                raise HTTPException(422, 'The selected service profile is unavailable to your AirLink account.')
+        # AirLink uses a full form update: preserve existing fields rather than blanking unrelated settings.
         payload = {key: current[key] for key in USER_FIELDS if key in current and key not in ('username', 'portal_password', 'new_password') and (can_edit_user_field(key, permissions) or key in ('profile_id', 'parent_id'))}
         normal = {key: value for key, value in changes.items() if key not in ('username', 'new_password', 'profile_id')}
         saved = []
@@ -592,46 +592,46 @@ def update_user(connection, password, user_id, changes, transport=None):
                 payload.update(normal)
                 result = response_json(client.put(DEFAULT_SERVER + API_PATH + f'user/{user_id}', headers=headers, json=wire_payload(payload)))
                 if result.get('status') not in (200, '200'):
-                    raise SAS4Error('SAS4 rejected the user settings. Check the values and account permissions.')
+                    raise SAS4Error('AirLink rejected the user settings. Check the values and account permissions.')
                 saved.extend(normal)
             if 'profile_id' in changes:
                 result = response_json(client.post(DEFAULT_SERVER + API_PATH + 'user/changeProfile', headers=headers,
                     json=wire_payload({'user_id': user_id, 'profile_id': changes['profile_id'], 'change_type': 'immediate'})))
                 if result.get('status') not in (200, '200'):
-                    raise SAS4Error('SAS4 could not change this service profile. Check the account permissions.')
+                    raise SAS4Error('AirLink could not change this service profile. Check the account permissions.')
                 saved.append('profile_id')
             if 'username' in changes:
                 result = response_json(client.post(DEFAULT_SERVER + API_PATH + f'user/rename/{user_id}', headers=headers,
                     json=wire_payload({'new_username': changes['username']})))
                 if result.get('status') not in (200, '200'):
-                    raise SAS4Error('SAS4 could not rename this user. The username may already be used.')
+                    raise SAS4Error('AirLink could not rename this user. The username may already be used.')
                 saved.append('username')
             if changes.get('new_password'):
                 result = response_json(client.post(DEFAULT_SERVER + API_PATH + 'user/password', headers=headers,
                     json=wire_payload({'user_id': user_id, 'new_password': changes['new_password'], 'confirm_password': changes['new_password']})))
                 if result.get('status') not in (200, '200'):
-                    raise SAS4Error('SAS4 could not change this user password.')
+                    raise SAS4Error('AirLink could not change this user password.')
                 saved.append('new_password')
         except (SAS4Error, httpx.HTTPError) as exc:
             prefix = 'Some changes were saved. Reopen this user before retrying. ' if saved else 'Save was not confirmed. Reopen this user to check before retrying. '
-            raise SAS4Error(prefix + (str(exc) if isinstance(exc, SAS4Error) else 'SAS4 connection failed.')) from exc
+            raise SAS4Error(prefix + (str(exc) if isinstance(exc, SAS4Error) else 'AirLink connection failed.')) from exc
         return {'saved': True, 'saved_fields': saved}
 
 
 def local_user_connection(db, user):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
-        raise HTTPException(409, 'Configure the SAS4 connection first')
+        raise HTTPException(409, 'Configure the AirLink connection first')
     try:
         return connection, cipher().decrypt(connection.encrypted_password.encode()).decode()
     except InvalidToken as exc:
-        raise HTTPException(503, 'SAS4 credentials cannot be decrypted. Save the password again.') from exc
+        raise HTTPException(503, 'AirLink credentials cannot be decrypted. Save the password again.') from exc
 
 
 @router.get('/users/{user_id}')
 def get_user_information(user_id: int, user=Depends(sas4_access), db=Depends(get_db)):
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
     connection, password = local_user_connection(db, user)
     try:
         return fetch_user(connection, password, user_id)
@@ -642,7 +642,7 @@ def get_user_information(user_id: int, user=Depends(sas4_access), db=Depends(get
 @router.put('/users/{user_id}')
 def save_user_information(user_id: int, data: UserChanges, user=Depends(sas4_access), db=Depends(get_db)):
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
     connection, password = local_user_connection(db, user)
     try:
         result = update_user(connection, password, user_id, data.changes)
@@ -704,13 +704,13 @@ def can_recharge(permissions):
 
 def require_recharge(permissions, method):
     if not recharge_permissions(permissions).get(method):
-        raise HTTPException(403, 'Your SAS4 account does not have permission for this recharge method.')
+        raise HTTPException(403, 'Your AirLink account does not have permission for this recharge method.')
 
 
 def activation_info(client, headers, user_id):
     result = response_json(client.get(DEFAULT_SERVER + API_PATH + f'user/activationData/{user_id}', headers=headers))
     if result.get('status') not in (200, '200') or not isinstance(result.get('data'), dict):
-        raise SAS4Error('SAS4 activation details are unavailable.')
+        raise SAS4Error('AirLink activation details are unavailable.')
     return result['data']
 
 
@@ -723,7 +723,7 @@ def recharge_data(client, headers, user_id, method='card'):
 def extension_options(client, headers, profile_id):
     result = response_json(client.get(DEFAULT_SERVER + API_PATH + f'allowedExtensions/{int(profile_id)}', headers=headers))
     if result.get('status') not in (200, '200') or not isinstance(result.get('data'), list):
-        raise SAS4Error('SAS4 extension choices are unavailable.')
+        raise SAS4Error('AirLink extension choices are unavailable.')
     return [{'id': int(row['id']), 'name': str(row['name'])} for row in result['data'] if isinstance(row, dict) and str(row.get('id', '')).isdigit() and row.get('name')]
 
 
@@ -734,11 +734,11 @@ def extension_quote(client, headers, profile_id, extension_id, options=None):
     result = response_json(client.get(DEFAULT_SERVER + API_PATH + f'profile/{extension_id}', headers=headers))
     profile = result.get('data')
     if result.get('status') not in (200, '200') or not isinstance(profile, dict):
-        raise SAS4Error('SAS4 extension price is unavailable.')
+        raise SAS4Error('AirLink extension price is unavailable.')
     try:
         cost = money(profile['price']) * (1 + money(profile.get('vat', 0)))
     except (ValueError, KeyError) as exc:
-        raise SAS4Error('SAS4 extension price is unavailable.') from exc
+        raise SAS4Error('AirLink extension price is unavailable.') from exc
     return {'id': extension_id, 'name': str(profile.get('name') or ''), 'cost': str(cost),
             'duration': profile.get('expiration_amount'), 'duration_unit': profile.get('expiration_unit')}
 
@@ -748,7 +748,7 @@ def fetch_recharge(connection, password, user_id, transport=None, extension_id=N
     with sas4_session(connection, password, transport) as (client, headers):
         methods = recharge_permissions(user_permissions(client, headers))
         if not any(methods.values()):
-            raise HTTPException(403, 'Your SAS4 account has no recharge permissions.')
+            raise HTTPException(403, 'Your AirLink account has no recharge permissions.')
         record = raw_user(client, headers, user_id)
         data = activation_info(client, headers, user_id) if methods['credit'] or methods['card'] else {}
         currency = None
@@ -804,9 +804,9 @@ def redeem_card(connection, password, user_id, data, transport=None):
         try:
             result = response_json(client.post(DEFAULT_SERVER + API_PATH + route, headers=headers, json=wire_payload(payload)))
         except (httpx.HTTPError, SAS4Error) as exc:
-            raise SAS4Error('Recharge was not confirmed. Check this user in SAS4 before trying again; the service may already have been recharged.') from exc
+            raise SAS4Error('Recharge was not confirmed. Check this user in AirLink before trying again; the service may already have been recharged.') from exc
         if result.get('status') not in (200, '200'):
-            raise HTTPException(400, 'SAS4 rejected the recharge. Check the card, balance, service eligibility, and permissions.')
+            raise HTTPException(400, 'AirLink rejected the recharge. Check the card, balance, service eligibility, and permissions.')
         # Receipt collection is best-effort AFTER confirmation. It must never
         # make a completed financial action look failed or trigger another charge.
         receipt = {}
@@ -817,7 +817,7 @@ def redeem_card(connection, password, user_id, data, transport=None):
             try:
                 receipt['recharge_cost'] = str(money(cost if data.method != 'card' else activation.get('n_required_amount')))
             except ValueError:
-                pass  # Never guess a manager cost that SAS4 did not provide.
+                pass  # Never guess a manager cost that AirLink did not provide.
             if data.method == 'card':
                 receipt['card'] = '••••' + data.pin[-4:] if len(data.pin) > 4 else '••••'
             if data.method == 'extend':
@@ -846,7 +846,7 @@ def redeem_card(connection, password, user_id, data, transport=None):
 @router.get('/users/{user_id}/recharge')
 def get_card_recharge(user_id: int, extension_id: Optional[int] = Query(None, ge=1), user=Depends(sas4_access), db=Depends(get_db)):
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
     connection, password = local_user_connection(db, user)
     try:
         return fetch_recharge(connection, password, user_id, extension_id=extension_id)
@@ -859,7 +859,7 @@ def recharge_user_card(user_id: int, data: CardRecharge, user=Depends(sas4_acces
     from .api import cache
     from redis.exceptions import RedisError
     if user_id < 1:
-        raise HTTPException(422, 'Invalid SAS4 user ID')
+        raise HTTPException(422, 'Invalid AirLink user ID')
     connection, password = local_user_connection(db, user)
     key = f'sas4:recharge:{user.id}:{user_id}:{data.transaction_id}'
     try:

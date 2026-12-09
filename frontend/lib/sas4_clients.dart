@@ -265,10 +265,10 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                   note: dashboard?[card.$2] == null
                       ? (busy ? 'Loading…' : 'Unavailable')
                       : card.$2 == 'about_to_expire'
-                      ? 'SAS4 expiry window'
+                      ? 'AirLink expiry window'
                       : ['balance', 'reward_points'].contains(card.$2)
-                      ? 'Your SAS4 account'
-                      : 'From SAS4',
+                      ? 'Your AirLink account'
+                      : 'From AirLink',
                 ),
               ),
           ],
@@ -445,7 +445,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
   Widget build(BuildContext context) {
     if (!canConnect) {
       return const AppText(
-        'Manager access is required to connect and view SAS4 clients.',
+        'Manager access is required to connect and view AirLink clients.',
       );
     }
     final rows = (result?['clients'] as List?) ?? [];
@@ -493,7 +493,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const AppText(
-            'Your SAS4 account • Automatic background updates',
+            'Your AirLink account • Automatic background updates',
             style: TextStyle(fontSize: 12, color: Sas4Style.muted),
           ),
           const SizedBox(height: 12),
@@ -501,7 +501,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: AppText(
-                'Open SAS4 connection below Settings in the sidebar to set up your connection.',
+                'Open AirLink connection below Settings in the sidebar to set up your connection.',
               ),
             ),
           if (error != null)
@@ -523,11 +523,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
               const Text('Waiting for the first background dashboard reading…'),
             if (dashboard?['collection_status'] == 'unavailable')
               const Text(
-                'SAS4 dashboard is temporarily unavailable. Automatic retry is active.',
+                'AirLink dashboard is temporarily unavailable. Automatic retry is active.',
               ),
             if (dashboard?['collection_status'] == 'stale')
               const Text(
-                'SAS4 is temporarily unavailable. Showing the last collected dashboard.',
+                'AirLink is temporarily unavailable. Showing the last collected dashboard.',
               ),
             dashboardCards(),
             for (final warning in (dashboard?['warnings'] as List? ?? []))
@@ -695,7 +695,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                         'SSID',
                       ],
                       'Expiration',
-                      'SAS4 manager',
+                      'AirLink manager',
                       'Status',
                       if (!onlineOnly) 'Recharge card',
                     ])

@@ -47,7 +47,7 @@ def test_sas4_permissions_and_connection_required(client, owner, monkeypatch):
     assert client.get('/api/integrations/sas4/clients').status_code == 401
     client.put('/api/integrations/sas4', headers=owner, json=SETTINGS)
     def fail(*args):
-        raise sas4.SAS4Error('SAS4 timed out.')
+        raise sas4.SAS4Error('AirLink timed out.')
     monkeypatch.setattr(sas4, 'fetch_clients', fail)
     result = client.get('/api/integrations/sas4/clients', headers=owner)
     assert result.status_code == 502
@@ -416,7 +416,7 @@ def test_recharge_prevents_duplicate_submissions(client, owner, monkeypatch, out
         assert connection.user_id == client.get('/api/auth/me', headers=owner).json()['id']
         calls.append(data.transaction_id)
         if outcome == 'unknown':
-            raise sas4.SAS4Error('Recharge was not confirmed. Check SAS4 before trying again.')
+            raise sas4.SAS4Error('Recharge was not confirmed. Check AirLink before trying again.')
         return {'recharged': True}
     monkeypatch.setattr(sas4, 'redeem_card', redeem)
     client.put('/api/integrations/sas4', headers=owner, json=SETTINGS)

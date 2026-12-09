@@ -6,9 +6,9 @@ AirLink collects monitoring data in background services and updates open screens
 
 - The device monitoring worker continues polling inventory using each device's configured interval.
 - System performance and Deye monitoring retain their existing background collectors.
-- The customer collector refreshes SAS4 online sessions and device telemetry without an open browser.
-- SAS4 dashboard counts and finance values now use a separate account-scoped background snapshot service. It refreshes approximately every 30 seconds after the preceding collection finishes; failed attempts back off for 60 seconds. Dashboard and NOC-count HTTP reads reuse these snapshots rather than logging into SAS4 on every screen refresh. Cold or unavailable snapshots report unknown counts, never artificial zeroes. Last successful data is marked stale and expires after five minutes.
-- Collection uses active users' saved connections, not browser login sessions. Changing a SAS4 connection invalidates its old snapshot. Permissions are checked during collection and every read. NOC-only managers receive the online count, never the finance dashboard.
+- The customer collector refreshes AirLink online sessions and device telemetry without an open browser.
+- AirLink dashboard counts and finance values now use a separate account-scoped background snapshot service. It refreshes approximately every 30 seconds after the preceding collection finishes; failed attempts back off for 60 seconds. Dashboard and NOC-count HTTP reads reuse these snapshots rather than logging into AirLink on every screen refresh. Cold or unavailable snapshots report unknown counts, never artificial zeroes. Last successful data is marked stale and expires after five minutes.
+- Collection uses active users' saved connections, not browser login sessions. Changing a AirLink connection invalidates its old snapshot. Permissions are checked during collection and every read. NOC-only managers receive the online count, never the finance dashboard.
 - Backup schedules, notifications and payment processing retain their existing independent workers and explicit enablement settings. Live screen updates never repeat financial actions or send test messages.
 
 ## In-place updates

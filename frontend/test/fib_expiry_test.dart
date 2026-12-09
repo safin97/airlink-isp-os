@@ -55,7 +55,9 @@ void main() {
             } else if (request.url.path.endsWith('/payments/users/7')) {
               result = [payment()];
             } else if (request.url.path.contains('/orders/')) {
-              result = payment();
+              result = request.url.path.endsWith('/retry')
+                  ? {'payment': payment(), 'can_retry': status == 'expired'}
+                  : payment();
             } else if (request.url.path.endsWith('/radius-card')) {
               result = {
                 'items': [
@@ -92,7 +94,7 @@ void main() {
         if (!reopened) {
           expect(find.text('Time left to pay: 05:00'), findsOneWidget);
           expect(find.text('Pay with FIB'), findsOneWidget);
-          expect(find.text('Payment code: PAYMENT-CODE'), findsOneWidget);
+          expect(find.text('Payment code: PAYMENT-CODE'), findsNothing);
           clock = created.add(const Duration(minutes: 4, seconds: 59));
           await tester.pump(const Duration(seconds: 1));
           expect(find.text('Time left to pay: 00:01'), findsOneWidget);
@@ -123,7 +125,8 @@ void main() {
         await tester.tap(find.text('Start new payment'));
         await tester.pumpAndSettle();
         expect(find.text('Continue to FIB payment'), findsOneWidget);
-        expect(writes, isEmpty);
+        expect(writes, isNotEmpty);
+        expect(writes.every((r) => r.url.path.endsWith('/retry')), isTrue);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },

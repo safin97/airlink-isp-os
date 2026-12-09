@@ -126,7 +126,10 @@ void main() {
       expect(writes, isEmpty);
       if (method == 'fib') {
         expect(find.text('Customer payment: 2500 IQD'), findsOneWidget);
-        expect(find.byKey(const ValueKey('fib-selected-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('fib-selected-card')), findsNothing);
+        expect(find.text('Choose package'), findsOneWidget);
+        expect(find.text('User: customer'), findsNothing);
+        expect(find.text('Refresh cards'), findsNothing);
         expect(find.byType(DropdownButtonFormField<String>), findsNothing);
         expect(find.byKey(const ValueKey('fib-payment-amount')), findsNothing);
         expect(
@@ -159,11 +162,11 @@ void main() {
         expect(find.text('2500 IQD'), findsOneWidget);
         expect(
           find.text('Scan this QR code with FIB Bank to pay'),
-          findsOneWidget,
+          findsNothing,
         );
         if (invalidQr) {
           expect(
-            find.text('QR image unavailable. Use the payment code below.'),
+            find.text('QR image unavailable. Use Pay with FIB.'),
             findsOneWidget,
           );
         } else {
@@ -171,14 +174,14 @@ void main() {
           final qr = tester.widget<Image>(find.byType(Image));
           expect((qr.image as MemoryImage).bytes, base64Decode(qrPng));
         }
-        expect(find.text('Payment code: test-code'), findsOneWidget);
+        expect(find.text('Payment code: test-code'), findsNothing);
         expect(find.text('Pay with FIB'), findsOneWidget);
         final link = tester.widget<Link>(find.byType(Link));
         expect(
           link.uri.toString(),
           'https://personal.stage.first-iraqi-bank.co/?link=payment-code',
         );
-        expect(find.text('Copy customer payment link'), findsOneWidget);
+        expect(find.text('Copy customer payment link'), findsNothing);
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
         expect(

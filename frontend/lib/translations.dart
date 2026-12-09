@@ -17,7 +17,7 @@ const translations = <String, List<String>>{
     "اضغط على شحن البطاقة للحصول على رمز QR بهذا المبلغ، ثم امسحه بتطبيق FIB Bank للدفع.",
   ],
   "Deye Solar": ["وزەیا ڕۆژێ Deye", "طاقة Deye الشمسية"],
-  "SAS4 Reports": ["ڕاپۆرتێن SAS4", "تقارير SAS4"],
+  "AirLink Reports": ["ڕاپۆرتێن AirLink", "تقارير AirLink"],
   "System Cards": ["کارتێن سیستەمی", "بطاقات النظام"],
   "Series": ["زنجیرە", "السلسلة"],
   "Date Added": ["بەروارا زێدەکرنێ", "تاريخ الإضافة"],
@@ -31,9 +31,9 @@ const translations = <String, List<String>>{
   "Refill Card": ["کارتا پڕکرنێ", "بطاقة شحن"],
   "Prepaid User": ["بکارهێنەرێ پێشوەختە پارەدای", "مستخدم مسبق الدفع"],
   "Service Card": ["کارتا خزمەتگوزاریێ", "بطاقة خدمة"],
-  "Live card series from SAS4 Radius. Filter by owner using SAS4 manager.": [
-    "زنجیرێن کارتان راستەوخۆ ژ SAS4 Radius. ب ڕێڤەبەرێ SAS4 ل گۆر خاوەنی فلتەر بکە.",
-    "سلاسل البطاقات مباشرة من SAS4 Radius. اختر مدير SAS4 للتصفية حسب المالك.",
+  "Live card series from AirLink Radius. Filter by owner using AirLink manager.": [
+    "زنجیرێن کارتان راستەوخۆ ژ AirLink Radius. ب ڕێڤەبەرێ AirLink ل گۆر خاوەنی فلتەر بکە.",
+    "سلاسل البطاقات مباشرة من AirLink Radius. اختر مدير AirLink للتصفية حسب المالك.",
   ],
   "Activations": ["چالاککرن", "التفعيلات"],
   "Activation statistics": ["ئامارێن چالاککرنێ", "إحصائيات التفعيل"],
@@ -107,13 +107,13 @@ const translations = <String, List<String>>{
     "پشتڕاستکرنا پەیڤا نهێنی یا نوو",
     "تأكيد كلمة المرور الجديدة",
   ],
-  "SAS4 connection": ["گرێدانا SAS4", "اتصال SAS4"],
-  "SAS4 manager username": ["ناڤێ ڕێڤەبەرێ SAS4", "اسم مستخدم مدير SAS4"],
-  "SAS4 manager password": [
-    "پەیڤا نهێنی یا ڕێڤەبەرێ SAS4",
-    "كلمة مرور مدير SAS4",
+  "AirLink connection": ["گرێدانا AirLink", "اتصال AirLink"],
+  "AirLink manager username": ["ناڤێ ڕێڤەبەرێ AirLink", "اسم مستخدم مدير AirLink"],
+  "AirLink manager password": [
+    "پەیڤا نهێنی یا ڕێڤەبەرێ AirLink",
+    "كلمة مرور مدير AirLink",
   ],
-  "Save SAS4 connection": ["گرێدانا SAS4 پاشەکەفت بکە", "حفظ اتصال SAS4"],
+  "Save AirLink connection": ["گرێدانا AirLink پاشەکەفت بکە", "حفظ اتصال AirLink"],
   "Edit": ["دەستکاریکرن", "تعديل"],
   "Save": ["پاشەکەفتکرن", "حفظ"],
   "Save changes": ["پاشەکەفتکرنا گوهۆڕینان", "حفظ التغييرات"],
@@ -147,7 +147,7 @@ const translations = <String, List<String>>{
   "Account enable": ["چالاککرنا هەژمارێ", "تفعيل الحساب"],
   "Enabled": ["چالاک", "مفعّل"],
   "Disabled": ["نەچالاک", "معطّل"],
-  "SAS4 manager": ["ڕێڤەبەرێ SAS4", "مدير SAS4"],
+  "AirLink manager": ["ڕێڤەبەرێ AirLink", "مدير AirLink"],
   "Service profile": ["پلانا خزمەتگوزاریێ", "ملف الخدمة"],
   "Recharge cost": ["بهایێ پڕکرنەوەیێ", "تكلفة إعادة الشحن"],
   "Profile": ["پلان", "الملف"],
@@ -169,9 +169,9 @@ const translations = <String, List<String>>{
     "کارت ب سەرکەفتی هاتە پڕکرن.",
     "تم شحن البطاقة بنجاح.",
   ],
-  "User information saved to SAS4.": [
-    "پێزانینێن بەکارهێنەری د SAS4 دا هاتنە پاشەکەفتکرن.",
-    "تم حفظ معلومات المستخدم في SAS4.",
+  "User information saved to AirLink.": [
+    "پێزانینێن بەکارهێنەری د AirLink دا هاتنە پاشەکەفتکرن.",
+    "تم حفظ معلومات المستخدم في AirLink.",
   ],
   "Leave blank to keep the current password": [
     "ڤاڵا بهێلە بۆ هێلانا پەیڤا نهێنی یا نوکە",
@@ -328,33 +328,33 @@ const translations = <String, List<String>>{
     "کارتا ئینتەرنێتێ • لیستا بەکارهێنەران",
     "بطاقة الإنترنت • قائمة المستخدمين",
   ],
-  "Your SAS4 account": ["هەژمارا تە یا SAS4", "حسابك في SAS4"],
-  "From SAS4": ["ژ SAS4", "من SAS4"],
-  "SAS4 expiry window": [
-    "ماوەیا دوماهیێ د SAS4 دا",
-    "فترة انتهاء الصلاحية في SAS4",
+  "Your AirLink account": ["هەژمارا تە یا AirLink", "حسابك في AirLink"],
+  "From AirLink": ["ژ AirLink", "من AirLink"],
+  "AirLink expiry window": [
+    "ماوەیا دوماهیێ د AirLink دا",
+    "فترة انتهاء الصلاحية في AirLink",
   ],
-  "Your SAS4 account • Refreshes every 30 seconds": [
-    "هەژمارا تە یا SAS4 • هەر ٣٠ چرکەیان دهێتە نووکرن",
-    "حسابك في SAS4 • يتحدث كل ٣٠ ثانية",
+  "Your AirLink account • Refreshes every 30 seconds": [
+    "هەژمارا تە یا AirLink • هەر ٣٠ چرکەیان دهێتە نووکرن",
+    "حسابك في AirLink • يتحدث كل ٣٠ ثانية",
   ],
-  "SAS4 permission required": ["دەستهەلاتا SAS4 پێدڤیە", "مطلوب صلاحية SAS4"],
+  "AirLink permission required": ["دەستهەلاتا AirLink پێدڤیە", "مطلوب صلاحية AirLink"],
   "Your edits stay unsaved": [
     "گوهۆڕینێن تە ناهێنە پاشەکەفتکرن",
     "تبقى تعديلاتك غير محفوظة",
   ],
   "Choose recharge type": ["جۆرێ پڕکرنێ هەلبژێرە", "اختر نوع الشحن"],
-  "Your edits will stay unsaved. Recharge uses the current SAS4 profile and expiry shown above.": [
-    "گوهۆڕینێن تە ناهێنە پاشەکەفتکرن. پڕکرن پلانا SAS4 و ڕۆژا دوماهیێ یا نوکە یا ل سەری دیارکری بکار دئینیت.",
-    "ستبقى تعديلاتك غير محفوظة. يستخدم الشحن ملف SAS4 الحالي وتاريخ الانتهاء الموضحين أعلاه.",
+  "Your edits will stay unsaved. Recharge uses the current AirLink profile and expiry shown above.": [
+    "گوهۆڕینێن تە ناهێنە پاشەکەفتکرن. پڕکرن پلانا AirLink و ڕۆژا دوماهیێ یا نوکە یا ل سەری دیارکری بکار دئینیت.",
+    "ستبقى تعديلاتك غير محفوظة. يستخدم الشحن ملف AirLink الحالي وتاريخ الانتهاء الموضحين أعلاه.",
   ],
-  "Manager access is required to connect and view SAS4 clients.": [
-    "دەستهەلاتا ڕێڤەبەری پێدڤیە بۆ گرێدان و دیتنا بەکارهێنەرێن SAS4.",
-    "يلزم وصول المدير للاتصال وعرض عملاء SAS4.",
+  "Manager access is required to connect and view AirLink clients.": [
+    "دەستهەلاتا ڕێڤەبەری پێدڤیە بۆ گرێدان و دیتنا بەکارهێنەرێن AirLink.",
+    "يلزم وصول المدير للاتصال وعرض عملاء AirLink.",
   ],
-  "Open SAS4 connection below Settings in the sidebar to set up your connection.": [
-    "گرێدانا SAS4 ل ژێر ڕێکخستنان د لیستا لاوەکی دا ڤەکە بۆ ڕێکخستنا گرێدانێ.",
-    "افتح اتصال SAS4 أسفل الإعدادات في القائمة الجانبية لإعداد اتصالك.",
+  "Open AirLink connection below Settings in the sidebar to set up your connection.": [
+    "گرێدانا AirLink ل ژێر ڕێکخستنان د لیستا لاوەکی دا ڤەکە بۆ ڕێکخستنا گرێدانێ.",
+    "افتح اتصال AirLink أسفل الإعدادات في القائمة الجانبية لإعداد اتصالك.",
   ],
   "This restarts the entire AirLink PC. Monitoring and the dashboard will be unavailable briefly. The page will reconnect when the server returns.": [
     "ئەڤە کومپیوتەرێ AirLink ژ نوو ڤە پێ دکەت. چاڤدێری و داشبۆرد بۆ دەمەکێ کورت دێ ڕاوەستن. پەڕە دێ پاش ڤەگەڕانا سێرڤەری بهێتە گرێدان.",
@@ -405,25 +405,25 @@ const translations = <String, List<String>>{
     "دشێی ڤێ پەنجەرێ بگری. پشکنینا پارەدانێ ل سێرڤەری بەردەوام دبیت.",
     "يمكنك إغلاق هذه النافذة. يستمر التحقق من الدفع على الخادم.",
   ],
-  "Your SAS4 account does not have permission for this method.": [
-    "هەژمارا تە یا SAS4 دەستهەلاتا ڤێ ڕێکێ نینە.",
-    "لا يملك حسابك في SAS4 صلاحية استخدام هذه الطريقة.",
+  "Your AirLink account does not have permission for this method.": [
+    "هەژمارا تە یا AirLink دەستهەلاتا ڤێ ڕێکێ نینە.",
+    "لا يملك حسابك في AirLink صلاحية استخدام هذه الطريقة.",
   ],
   "Set up this merchant account in My account → Payment setup to enable automatic payments.": [
     "هەژمارا بازرگانی د هەژمارا من ← ڕێکخستنا پارەدانێ دا ڕێک بێخە بۆ چالاککرنا پارەدانا خۆکار.",
     "أعدّ حساب التاجر في حسابي ← إعداد الدفع لتفعيل المدفوعات التلقائية.",
   ],
-  "One activation will be charged to your SAS4 manager balance.": [
-    "بهایێ چالاککرنەکێ ژ بالانسێ ڕێڤەبەرێ SAS4 دێ هێتە کێشان.",
-    "ستُخصم تكلفة تفعيل واحد من رصيد مدير SAS4.",
+  "One activation will be charged to your AirLink manager balance.": [
+    "بهایێ چالاککرنەکێ ژ بالانسێ ڕێڤەبەرێ AirLink دێ هێتە کێشان.",
+    "ستُخصم تكلفة تفعيل واحد من رصيد مدير AirLink.",
   ],
   "Test is not available for this profile. Select an allowed extension.": [
     "تاقیکرن بۆ ڤێ پلانێ بەردەست نینە. درێژکرنەکا ڕێپێدای هەلبژێرە.",
     "الاختبار غير متاح لهذا الملف. اختر تمديداً مسموحاً.",
   ],
-  "Extension is charged to your SAS4 manager balance.": [
-    "بهایێ درێژکرنێ ژ بالانسێ ڕێڤەبەرێ SAS4 دهێتە کێشان.",
-    "تُخصم تكلفة التمديد من رصيد مدير SAS4.",
+  "Extension is charged to your AirLink manager balance.": [
+    "بهایێ درێژکرنێ ژ بالانسێ ڕێڤەبەرێ AirLink دهێتە کێشان.",
+    "تُخصم تكلفة التمديد من رصيد مدير AirLink.",
   ],
   "FIB Bank and FastPay merchant API accounts": [
     "هەژمارێن API یێن بازرگانی یێن FIB Bank و FastPay",
@@ -433,9 +433,9 @@ const translations = <String, List<String>>{
     "پێزانینێن API یێن بازرگانی بکار بینە، نە یێن هەژمارا بانکی یا کەسی. پەیڤێن نهێنی ب کۆدکری دهێنە پاشەکەفتکرن و دوبارە ناهێنە نیشاندان.",
     "استخدم بيانات API للتاجر وليس بيانات دخولك البنكية الشخصية. تُخزن الأسرار مشفرة ولا تُعرض مجدداً.",
   ],
-  "Sandbox payments never recharge a real SAS4 account. Production payments recharge only after server verification.": [
-    "پارەدانێن تاقیکرنێ هەژمارەکا ڕاستەقینە یا SAS4 پڕ ناکەن. پارەدانێن ڕاستەقینە بتنێ پاش پشکنینا سێرڤەری پڕ دکەن.",
-    "المدفوعات التجريبية لا تشحن حساب SAS4 حقيقياً. المدفوعات الفعلية تشحن فقط بعد تحقق الخادم.",
+  "Sandbox payments never recharge a real AirLink account. Production payments recharge only after server verification.": [
+    "پارەدانێن تاقیکرنێ هەژمارەکا ڕاستەقینە یا AirLink پڕ ناکەن. پارەدانێن ڕاستەقینە بتنێ پاش پشکنینا سێرڤەری پڕ دکەن.",
+    "المدفوعات التجريبية لا تشحن حساب AirLink حقيقياً. المدفوعات الفعلية تشحن فقط بعد تحقق الخادم.",
   ],
   "Open the web dashboard to use Google Maps.": [
     "داشبۆردا وێبێ ڤەکە بۆ بکارئینانا Google Maps.",
@@ -457,12 +457,12 @@ const translations = <String, List<String>>{
   ],
   'Expand NOC': ['شاشەیا چاڤدێریێ مەزن بکە', 'توسيع شاشة العمليات'],
   'Exit fullscreen': ['ژ شاشەیا تەمام دەرکەڤە', 'الخروج من ملء الشاشة'],
-  'Open SAS4 connection below Settings': [
-    'گرێدانا SAS4 ل ژێر ڕێکخستنان ڤەکە',
-    'افتح اتصال SAS4 أسفل الإعدادات',
+  'Open AirLink connection below Settings': [
+    'گرێدانا AirLink ل ژێر ڕێکخستنان ڤەکە',
+    'افتح اتصال AirLink أسفل الإعدادات',
   ],
-  'SAS4 manager access required': [
-    'دەستهەلاتا ڕێڤەبەرێ SAS4 پێدڤیە',
-    'مطلوب وصول مدير SAS4',
+  'AirLink manager access required': [
+    'دەستهەلاتا ڕێڤەبەرێ AirLink پێدڤیە',
+    'مطلوب وصول مدير AirLink',
   ],
 };

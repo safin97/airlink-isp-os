@@ -62,7 +62,7 @@ def maintenance():
 
 
 def archive(destination):
-    result = subprocess.run(['bash', BACKUP_SCRIPT], capture_output=True, text=True, timeout=600)
+    result = subprocess.run(['bash', BACKUP_SCRIPT, '--owner-data'], capture_output=True, text=True, timeout=600)
     if result.returncode:
         raise ValueError('Local backup creation failed. Review the local backup service logs.')
     source = Path(result.stdout.strip())

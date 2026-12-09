@@ -8,7 +8,7 @@ import 'package:airlink_isp_os/device_api_access_panel.dart';
 
 void main() {
   testWidgets(
-    'assign tower and SAS4 manager device logins without saving passwords in fields',
+    'assign tower and AirLink manager device logins without saving passwords in fields',
     (tester) async {
       tester.view.physicalSize = const Size(1400, 1800);
       tester.view.devicePixelRatio = 1;

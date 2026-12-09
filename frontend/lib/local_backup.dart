@@ -137,8 +137,8 @@ class _LocalBackupState extends State<LocalBackup> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Save an encrypted backup to your computer or restore a saved backup file. '
-                'On the appliance this includes the database and configuration; in local mode it includes the local database and recovery key.',
+                'Save an encrypted backup of your devices, towers, managers, users, access roles, network settings, saved PINs and integrations. '
+                'OS files, monitoring history, logs and login sessions are excluded. Payment and PIN reservation records are kept for safe recovery.',
               ),
               const SizedBox(height: 12),
               TextFormField(

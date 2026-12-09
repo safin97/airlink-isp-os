@@ -294,7 +294,7 @@ def disconnect(user=Depends(owner), db=Depends(get_db)):
 
 @router.post('/users/{customer_id}/lookup')
 def lookup(customer_id: int, user=Depends(owner), db=Depends(get_db)):
-    # Accept only a customer ID, never arbitrary phone input. Enforce SAS4 access.
+    # Accept only a customer ID, never arbitrary phone input. Enforce AirLink access.
     record = customers.record_for(db, user, customer_id)
     phone = customers.normalized_phone(record.get('phone'))
     if not phone:

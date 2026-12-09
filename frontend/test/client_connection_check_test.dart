@@ -21,7 +21,7 @@ http.Response account() => http.Response(
 
 void main() {
   testWidgets(
-    'checks connection before matching SAS4 and opens the verified account',
+    'checks connection before matching AirLink and opens the verified account',
     (tester) async {
       final check = Completer<http.Response>();
       final identify = Completer<http.Response>();

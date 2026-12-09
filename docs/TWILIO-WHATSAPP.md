@@ -1,6 +1,6 @@
 # Twilio WhatsApp messaging
 
-Open **My account → Twilio WhatsApp messaging**. Connect your SAS4 account first, then enter your Twilio Account SID and Auth Token. Choose either a WhatsApp-enabled sender number in international format (`+` and country code), or a Messaging Service SID whose sender pool contains your WhatsApp sender. Leave the other sender field blank. AirLink adds `whatsapp:` when sending; it does not fall back to SMS.
+Open **My account → Twilio WhatsApp messaging**. Connect your AirLink account first, then enter your Twilio Account SID and Auth Token. Choose either a WhatsApp-enabled sender number in international format (`+` and country code), or a Messaging Service SID whose sender pool contains your WhatsApp sender. Leave the other sender field blank. AirLink adds `whatsapp:` when sending; it does not fall back to SMS.
 
 Create three **text** templates in Twilio Content Template Builder and obtain WhatsApp approval. Select the language there. Paste each template's **HX Content SID** into AirLink:
 
@@ -15,7 +15,7 @@ Use `twilio/text` templates with the listed variables and no additional media, h
 1. Save the connection and Content SIDs with all notification switches off.
 2. Select **Check connection and templates**. This checks the active Twilio account, Messaging Service ownership when selected, template account, WhatsApp approval and expected variables. It does not send a test message. Configure and approve the sender itself in Twilio Console; this check does not prove sender readiness or recipient delivery.
 3. Enable the recharge and expiry events you want, then save.
-4. Open an ISP card customer's **Customer WhatsApp** page and confirm permission for the new Twilio connection. The recipient comes from the saved SAS4 phone number. International numbers and Iraqi local mobile notation are normalized; for example, `07501234567` becomes `whatsapp:+9647501234567` when sending.
+4. Open an ISP card customer's **Customer WhatsApp** page and confirm permission for the new Twilio connection. The recipient comes from the saved AirLink phone number. International numbers and Iraqi local mobile notation are normalized; for example, `07501234567` becomes `whatsapp:+9647501234567` when sending.
 
 The direct Meta integration is retired. Installed upgrades preserve its history and encrypted settings, cancel its pending notifications, and disable its old enrollments. Twilio credentials and customer enrollments start separately; old Meta tokens are never used for Twilio. Existing WhatsApp administrator grants are retained, with separate View, Edit and Delete controls. Customer enrollment also requires ISP Card view/edit access. Changing a customer's phone or account requires permission again.
 

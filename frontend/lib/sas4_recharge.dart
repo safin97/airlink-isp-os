@@ -4,8 +4,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
+import 'payment_amount.dart';
 import 'section_access.dart';
 import 'payment_settings.dart';
+import 'client_plan_card.dart';
+import 'fib_payment_panel.dart';
 import 'package:url_launcher/link.dart';
 
 class Sas4Recharge extends StatefulWidget {
@@ -36,6 +39,12 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   String? issuedPin;
   String? cardsError;
   bool cardsLoading = false;
+  bool choosingPackage = false, packagesLoading = false, recharged = false;
+  bool choosingMethod = false;
+  List<Map<String, dynamic>> packages = [];
+  Map<String, dynamic>? selectedPackage;
+  String? packagesError;
+  int cardsVersion = 0;
   String method = 'credit';
   int? extensionId;
   bool loading = true;
@@ -84,7 +93,9 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
       permitted &&
       (!bank || gateways[method]?['configured'] == true) &&
       (method != 'fib' ||
-          (selectedCardData?['price_iqd'] != null && !cardsLoading)) &&
+          (selectedCardData?['price_iqd'] != null &&
+              !cardsLoading &&
+              !choosingPackage)) &&
       (method != 'extend' ||
           (extensionId != null && info?['extension']?['cost'] != null)) &&
       (method != 'credit' || info?['manager_cost'] != null) &&
@@ -162,7 +173,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
             await loadCards();
           }
         } catch (_) {
-          /* Direct SAS4 recharge remains available if payment setup cannot load. */
+          /* Direct AirLink recharge remains available if payment setup cannot load. */
         }
       }
     } catch (e) {
@@ -197,6 +208,8 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   }
 
   Future<void> loadCards() async {
+    final version = ++cardsVersion;
+    final profile = selectedPackage?['profile_id'] ?? info!['profile_id'];
     setState(() {
       cardsLoading = true;
       cardsError = null;
@@ -204,15 +217,14 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
     });
     try {
       final data = await widget.api.request(
-        '/payments/users/${widget.userId}/radius-card',
+        '/payments/users/${widget.userId}/radius-card${selectedPackage == null ? '' : '?package_profile_id=$profile'}',
       );
-      if (!mounted) return;
+      if (!mounted || version != cardsVersion) return;
       setState(() {
         savedCards = (data['items'] as List)
             .where(
               (card) =>
-                  card['profile_id'] == info!['profile_id'] &&
-                  card['price_iqd'] != null,
+                  card['profile_id'] == profile && card['price_iqd'] != null,
             )
             .toList();
         selectedCard = savedCards.isEmpty
@@ -220,16 +232,96 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
             : savedCards.first['id'] as String;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && version == cardsVersion) {
         setState(() {
           savedCards = [];
           cardsError = e.toString();
         });
       }
     } finally {
-      if (mounted) setState(() => cardsLoading = false);
+      if (mounted && version == cardsVersion) {
+        setState(() => cardsLoading = false);
+      }
     }
   }
+
+  Future<void> loadPackages() async {
+    if (submitting || order != null || !permitted) return;
+    setState(() {
+      choosingPackage = true;
+      packagesLoading = true;
+      packagesError = null;
+    });
+    try {
+      final data = await widget.api.request(
+        '/payments/users/${widget.userId}/packages',
+      );
+      if (mounted) {
+        setState(
+          () => packages = (data['items'] as List)
+              .map((p) => Map<String, dynamic>.from(p))
+              .toList(),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => packagesError = e.toString());
+    } finally {
+      if (mounted) setState(() => packagesLoading = false);
+    }
+  }
+
+  Future<void> choosePackage(Map<String, dynamic> plan) async {
+    if (submitting || loading || cardsLoading || order != null) return;
+    setState(() {
+      selectedPackage = plan;
+      choosingPackage = false;
+      selectedCard = null;
+      method = 'fib';
+      error = null;
+    });
+    await load();
+  }
+
+  Widget packageChoices() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        '${tr('Selected package')}: ${selectedPackage?['name'] ?? info?['profile'] ?? '—'}',
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      const SizedBox(height: 8),
+      TextButton.icon(
+        onPressed: packagesLoading || loading
+            ? null
+            : () {
+                if (choosingPackage) {
+                  setState(() => choosingPackage = false);
+                } else {
+                  loadPackages();
+                }
+              },
+        icon: const Icon(Icons.credit_card),
+        label: AppText(choosingPackage ? 'Back to checkout' : 'Choose package'),
+      ),
+      if (choosingPackage) ...[
+        if (packagesLoading) const LinearProgressIndicator(),
+        if (packagesError != null) Text(packagesError!),
+        if (!packagesLoading && packagesError == null && packages.isEmpty)
+          const AppText(
+            'No AirLink plans are available. Please refresh or contact your provider.',
+          ),
+        for (final plan in packages)
+          ClientPlanCard(
+            plan: plan,
+            current: plan['profile_id'] == info?['profile_id'],
+            onRecharge: loading || cardsLoading || packagesLoading || !permitted
+                ? null
+                : () => choosePackage(plan),
+          ),
+      ],
+      const SizedBox(height: 12),
+    ],
+  );
 
   Future<void> getIssuedPin() async {
     if (submitting) return;
@@ -252,10 +344,20 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
 
   Future<void> checkPayment() async {
     if (polling || order == null) return;
+    final id = order!['id'];
     polling = true;
     try {
-      final data = await widget.api.request('/payments/orders/${order!['id']}');
-      if (!mounted) return;
+      final expired =
+          order!['provider'] == 'fib' &&
+          order!['status'] == 'pending' &&
+          paymentWindowEnded;
+      final response = await widget.api.request(
+        '/payments/orders/$id${expired ? '/retry' : ''}',
+        method: expired ? 'POST' : 'GET',
+        retry: false,
+      );
+      final data = expired ? response['payment'] : response;
+      if (!mounted || order?['id'] != id) return;
       setState(() {
         order = Map<String, dynamic>.from(data);
         error = null;
@@ -263,7 +365,11 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
       if (order!['status'] == 'completed') {
         timer?.cancel();
         countdown?.cancel();
-        Navigator.pop(context, true);
+        if (order!['provider'] == 'fib') {
+          setState(() => recharged = true);
+        } else {
+          Navigator.pop(context, true);
+        }
       } else if (![
         'pending',
         'creating',
@@ -304,17 +410,47 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   }
 
   Future<void> retryCheckout() async {
+    if (submitting || polling || order == null) return;
     timer?.cancel();
     countdown?.cancel();
     setState(() {
-      method = order!['provider'];
-      order = null;
-      issuedPin = null;
-      connectionMessage = null;
-      submitted = false;
+      submitting = true;
       error = null;
     });
-    await load();
+    try {
+      if (order!['provider'] == 'fib' &&
+          !['completed', 'sandbox_paid'].contains(order!['status'])) {
+        final result = await widget.api.request(
+          '/payments/orders/${order!['id']}/retry',
+          method: 'POST',
+          retry: false,
+        );
+        if (!mounted) return;
+        setState(() => order = Map<String, dynamic>.from(result['payment']));
+        if (order!['status'] == 'completed') setState(() => recharged = true);
+        if (result['can_retry'] != true) return;
+      }
+      if (!mounted) return;
+      setState(() {
+        method = order!['provider'];
+        if (['completed', 'sandbox_paid'].contains(order!['status'])) {
+          selectedPackage = null;
+        }
+        order = null;
+        issuedPin = null;
+        connectionMessage = null;
+        submitted = false;
+        error = null;
+      });
+      await load();
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() => submitting = false);
+        startPolling();
+      }
+    }
   }
 
   Future<void> reviewCreation() async {
@@ -333,7 +469,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                   'Check this attempt in FIB before releasing the card. If a payment exists or money was received, leave this order reserved to avoid a duplicate charge.',
                 ),
                 SelectableText(
-                  'AirLink reference: ${order!['id']}\nAmount: ${order!['amount']} ${order!['currency']}',
+                  'AirLink reference: ${order!['id']}\nAmount: ${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
                 ),
                 CheckboxListTile(
                   value: checked,
@@ -403,9 +539,15 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
             'expected_profile_id': info!['profile_id'],
             'expected_expiration': info!['expiration'],
             if (method == 'fib') ...{
-              'card_source': 'radius_pin',
-              'radius_card_id': int.parse(selectedCard!),
-              'radius_series': selectedCardData!['series'],
+              if (selectedPackage != null)
+                'package_profile_id': selectedPackage!['profile_id'],
+              'card_source': selectedCardData!['card_source'] ?? 'radius_pin',
+              if (selectedCardData!['card_source'] == 'saved_pin')
+                'card_id': selectedCard!
+              else ...{
+                'radius_card_id': int.parse(selectedCard!),
+                'radius_series': selectedCardData!['series'],
+              },
             },
           },
         );
@@ -455,9 +597,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   }
 
   Widget paymentQr(String data) {
-    const fallback = AppText(
-      'QR image unavailable. Use the payment code below.',
-    );
+    const fallback = AppText('QR image unavailable. Use Pay with FIB.');
     Uint8List bytes;
     try {
       bytes = base64Decode(data.split(',').last);
@@ -483,11 +623,80 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
     );
   }
 
+  void backFromRecharge() {
+    if (submitting) return;
+    if (order == null && choosingPackage) {
+      setState(() => choosingPackage = false);
+    } else if (order == null && method == 'fib' && !choosingMethod) {
+      setState(() => choosingMethod = true);
+    } else {
+      Navigator.pop(context, recharged);
+    }
+  }
+
+  bool get compactFibCheckout =>
+      order == null && method == 'fib' && !choosingMethod;
+
+  Widget fibCheckout() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      packageChoices(),
+      Text(
+        'Customer payment: ${displayPaymentAmount(selectedCardData?['price_iqd'] ?? 'Unavailable')} IQD',
+        key: const ValueKey('customer-payment-price'),
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      if (cardsLoading) const LinearProgressIndicator(),
+      if (cardsError != null) Text(cardsError!),
+      if (!cardsLoading && cardsError == null && selectedCardData == null)
+        const AppText(
+          'No unused card is available for this package. Choose another package or contact your provider.',
+        ),
+      if (!permitted) const AppText('FIB recharge permission is required.'),
+      if (gateways['fib']?['configured'] != true)
+        AppText(
+          gateways['fib']?['allowed'] == false
+              ? 'This payment account is not assigned to you. Ask the owner for access.'
+              : widget.api.user?['role'] == 'owner'
+              ? 'Configure this bank and manager access in Payment setup.'
+              : 'This bank is not available yet. Ask the owner to complete Payment setup. You do not need bank credentials.',
+        ),
+    ],
+  );
+
+  bool get compactFibPayment =>
+      order?['provider'] == 'fib' &&
+      order?['status'] == 'pending' &&
+      !paymentWindowEnded;
+
   Widget paymentView() {
     final checkout = order!['checkout'] as Map? ?? {};
     final status = order!['status'];
+    if (compactFibPayment) {
+      return FibPaymentPanel(
+        username: info?['username']?.toString() ?? widget.userId.toString(),
+        amount:
+            '${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
+        secondsLeft: paymentSecondsLeft,
+        link: checkout['app_links']?['personal'] as String?,
+        qr: checkout['qr_data'] is String
+            ? paymentQr(checkout['qr_data'])
+            : checkout['qr_url'] is String
+            ? Center(
+                child: Image.network(
+                  checkout['qr_url'],
+                  width: 240,
+                  height: 240,
+                  errorBuilder: (_, _, _) =>
+                      const AppText('QR image unavailable. Use Pay with FIB.'),
+                ),
+              )
+            : const SizedBox.shrink(),
+      );
+    }
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
@@ -495,7 +704,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         Text(
-          '${order!['amount']} ${order!['currency']}',
+          '${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
           key: const ValueKey('bank-payment-amount'),
           style: Theme.of(context).textTheme.headlineMedium,
         ),
@@ -527,24 +736,17 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
           ),
           const SizedBox(height: 12),
           if (checkout['app_links'] is Map) ...[
-            for (final kind in ['personal', 'business', 'corporate'])
-              if (checkout['app_links'][kind] is String)
-                Link(
-                  uri: Uri.parse(checkout['app_links'][kind]),
-                  target: LinkTarget.self,
-                  builder: (context, followLink) => FilledButton.icon(
-                    key: ValueKey('fib-pay-$kind'),
-                    onPressed: followLink,
-                    icon: const Icon(Icons.payment),
-                    label: AppText(
-                      kind == 'personal'
-                          ? 'Pay with FIB'
-                          : kind == 'business'
-                          ? 'Pay with FIB Business'
-                          : 'Pay with FIB Corporate',
-                    ),
-                  ),
+            if (checkout['app_links']['personal'] is String)
+              Link(
+                uri: Uri.parse(checkout['app_links']['personal']),
+                target: LinkTarget.self,
+                builder: (context, followLink) => FilledButton.icon(
+                  key: const ValueKey('fib-pay-personal'),
+                  onPressed: followLink,
+                  icon: const Icon(Icons.payment),
+                  label: const AppText('Pay with FIB'),
                 ),
+              ),
             if (checkout['app_links']['personal'] is String)
               TextButton.icon(
                 onPressed: () async {
@@ -654,11 +856,23 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
               child: const AppText('Review unconfirmed payment'),
             ),
         ],
-        if (status == 'creation_failed' || status == 'expired')
+        if ([
+              'creation_failed',
+              'expired',
+              'declined',
+              'completed',
+              'sandbox_paid',
+            ].contains(status) ||
+            (order!['provider'] == 'fib' &&
+                status == 'pending' &&
+                paymentWindowEnded))
           FilledButton(
             onPressed: submitting ? null : retryCheckout,
             child: AppText(
-              status == 'expired'
+              ['completed', 'sandbox_paid', 'declined'].contains(status) ||
+                      (status == 'pending' && paymentWindowEnded)
+                  ? 'Recharge again'
+                  : status == 'expired'
                   ? 'Start new payment'
                   : 'Review price and retry',
             ),
@@ -757,6 +971,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                       ? null
                       : () => setState(() {
                           method = type.$1;
+                          choosingMethod = false;
                           error = null;
                         }),
                   child: Padding(
@@ -854,9 +1069,11 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   Widget build(BuildContext context) => PopScope(
     canPop: !submitting,
     child: AlertDialog(
-      title: const AppText('Recharge card'),
+      title: compactFibPayment || compactFibCheckout
+          ? null
+          : const AppText('Recharge card'),
       content: SizedBox(
-        width: 460,
+        width: method == 'fib' ? 620 : 460,
         child: SingleChildScrollView(
           child: Form(
             key: form,
@@ -866,22 +1083,28 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
               children: [
                 if (loading) const LinearProgressIndicator(),
                 if (info != null) ...[
-                  Text(
-                    'User: ${info!['username']}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Profile: ${info!['profile'] ?? '—'}'),
-                  Text('Current expiry: ${info!['expiration'] ?? '—'}'),
-                  if (widget.hasUnsavedEdits) ...[
-                    const SizedBox(height: 12),
-                    const AppText(
-                      'Your edits will stay unsaved. Recharge uses the current SAS4 profile and expiry shown above.',
+                  if (!compactFibPayment && !compactFibCheckout) ...[
+                    Text(
+                      'User: ${info!['username']}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
+                    const SizedBox(height: 8),
+                    Text('Profile: ${info!['profile'] ?? '—'}'),
+                    Text('Current expiry: ${info!['expiration'] ?? '—'}'),
+                    if (widget.hasUnsavedEdits) ...[
+                      const SizedBox(height: 12),
+                      const AppText(
+                        'Your edits will stay unsaved. Recharge uses the current AirLink profile and expiry shown above.',
+                      ),
+                    ],
+                    const SizedBox(height: 20),
                   ],
-                  const SizedBox(height: 20),
                   if (order != null)
                     paymentView()
+                  else if (choosingMethod)
+                    rechargeMethods()
+                  else if (compactFibCheckout)
+                    fibCheckout()
                   else ...[
                     rechargeMethods(),
                     const SizedBox(height: 16),
@@ -893,7 +1116,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                                   'fib_recharge',
                                 )
                             ? 'Ask the owner to enable FIB Bank recharge in your Access Role.'
-                            : 'Your SAS4 account does not have permission for this method.',
+                            : 'Your AirLink account does not have permission for this method.',
                       ),
                     if (bank && gateways[method]?['configured'] != true)
                       AppText(
@@ -904,26 +1127,27 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                             : 'This bank is not available yet. Ask the owner to complete Payment setup. You do not need bank credentials.',
                       ),
                     if (bank && gateways[method]?['configured'] == true) ...[
+                      if (method == 'fib') packageChoices(),
                       Text(
-                        'Customer payment: ${method == 'fib' ? (selectedCardData?['price_iqd'] ?? 'Unavailable') : (info!['customer_price'] ?? 'Unavailable')} ${method == 'fib' ? 'IQD' : info!['currency'] ?? ''}',
+                        'Customer payment: ${method == 'fib' ? displayPaymentAmount(selectedCardData?['price_iqd'] ?? 'Unavailable') : (info!['customer_price'] ?? 'Unavailable')} ${method == 'fib' ? 'IQD' : info!['currency'] ?? ''}',
                         key: const ValueKey('customer-payment-price'),
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       if (method != 'fib')
                         Text(
-                          'SAS4 manager cost: ${info!['manager_cost'] ?? 'Unavailable'} ${info!['currency'] ?? ''}',
+                          'AirLink manager cost: ${info!['manager_cost'] ?? 'Unavailable'} ${info!['currency'] ?? ''}',
                         ),
                       Text(
                         gateways[method]['environment'] == 'sandbox'
                             ? 'Sandbox: no real PIN is issued or service recharged.'
                             : method == 'fib'
-                            ? 'AirLink holds the selected SAS4 PIN for this payment. After FIB verifies payment, the PIN automatically recharges this customer.'
-                            : 'Production: payment will be collected, then service recharged from your SAS4 manager balance.',
+                            ? 'AirLink holds the selected AirLink PIN for this payment. After FIB verifies payment, the PIN automatically recharges this customer.'
+                            : 'Production: payment will be collected, then service recharged from your AirLink manager balance.',
                       ),
                       if (method == 'fib') ...[
                         const SizedBox(height: 8),
                         const AppText(
-                          'An unused SAS4 Radius PIN is selected for this customer’s current profile. FIB charges the SAS4 card value in IQD.',
+                          'An unused shared card is selected for the chosen package. FIB charges the card value shown here.',
                         ),
                         if (cardsLoading) const LinearProgressIndicator(),
                         if (cardsError != null) Text(cardsError!),
@@ -934,7 +1158,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                           ),
                         if (!cardsLoading && savedCards.isEmpty)
                           const AppText(
-                            'No unused SAS4 Radius card matches this profile. Add unused cards in SAS4 Radius, then refresh.',
+                            'No unused AirLink Radius card matches this profile. Add unused cards in AirLink Radius, then refresh.',
                           ),
                         TextButton(
                           onPressed: cardsLoading ? null : loadCards,
@@ -954,7 +1178,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const AppText(
-                        'One activation will be charged to your SAS4 manager balance.',
+                        'One activation will be charged to your AirLink manager balance.',
                       ),
                     ],
                     if (method == 'extend') ...[
@@ -991,32 +1215,11 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                         'Extension cost: ${info?['extension']?['cost'] ?? 'Unavailable'} ${info!['currency'] ?? ''}',
                       ),
                       const AppText(
-                        'Extension is charged to your SAS4 manager balance.',
+                        'Extension is charged to your AirLink manager balance.',
                       ),
                       if (info!['warning'] != null) Text(info!['warning']),
                     ],
                     if (method == 'card') cardPinSection(),
-                    if (history.isNotEmpty) ...[
-                      const Divider(height: 28),
-                      const AppText('Recent payments'),
-                      for (final payment in history)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: Text(
-                            '${payment['provider'] == 'fib' ? 'FIB Bank' : 'FastPay'} • ${payment['amount']} ${payment['currency']}',
-                          ),
-                          subtitle: Text('${payment['status']}'),
-                          onTap: () {
-                            setState(() {
-                              issuedPin = null;
-                              order = Map<String, dynamic>.from(payment);
-                              submitted = true;
-                            });
-                            startPolling();
-                          },
-                        ),
-                    ],
                   ],
                 ],
                 if (error != null)
@@ -1035,28 +1238,38 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: submitting ? null : () => Navigator.pop(context, false),
-          child: const AppText('Close'),
+        TextButton.icon(
+          key: const ValueKey('recharge-back'),
+          onPressed: submitting ? null : backFromRecharge,
+          icon: const Icon(Icons.arrow_back),
+          label: const AppText('Back'),
         ),
-        if (order == null)
-          FilledButton.icon(
-            onPressed: loading || submitted || info == null || !ready
+        if (!compactFibPayment) ...[
+          TextButton(
+            onPressed: submitting
                 ? null
-                : recharge,
-            icon: Icon(bank ? Icons.qr_code : Icons.credit_card),
-            label: Text(
-              submitting
-                  ? 'Submitting…'
-                  : method == 'fib'
-                  ? 'Continue to FIB payment'
-                  : method == 'fastpay'
-                  ? 'Create payment'
-                  : method == 'extend'
-                  ? 'Extend service'
-                  : 'Recharge card',
-            ),
+                : () => Navigator.pop(context, recharged),
+            child: const AppText('Close'),
           ),
+          if (order == null && !choosingMethod)
+            FilledButton.icon(
+              onPressed: loading || submitted || info == null || !ready
+                  ? null
+                  : recharge,
+              icon: Icon(bank ? Icons.qr_code : Icons.credit_card),
+              label: Text(
+                submitting
+                    ? 'Submitting…'
+                    : method == 'fib'
+                    ? 'Continue to FIB payment'
+                    : method == 'fastpay'
+                    ? 'Create payment'
+                    : method == 'extend'
+                    ? 'Extend service'
+                    : 'Recharge card',
+              ),
+            ),
+        ],
       ],
     ),
   );

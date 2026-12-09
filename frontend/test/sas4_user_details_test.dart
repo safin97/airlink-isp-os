@@ -54,7 +54,7 @@ void main() {
                     'kind': 'datetime',
                     'value': '2026-12-01 00:00:00',
                     'editable': false,
-                    'reason': 'Requires SAS4 advanced permission.',
+                    'reason': 'Requires AirLink advanced permission.',
                   },
                   {
                     'key': 'new_password',
@@ -142,7 +142,7 @@ void main() {
       expect(jsonDecode(save.body), {
         'changes': {'firstname': 'New', 'phone': '555'},
       });
-      expect(find.text('User information saved to SAS4.'), findsOneWidget);
+      expect(find.text('User information saved to AirLink.'), findsOneWidget);
       expect(find.text('Edit'), findsOneWidget);
       expect(tester.widget<TextField>(input('First name')).readOnly, isTrue);
       await tester.tap(find.byIcon(Icons.arrow_back));

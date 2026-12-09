@@ -1,6 +1,6 @@
-"""Account-scoped Excel exports, compatible with SAS4 Tools -> Import Data.
+"""Account-scoped Excel exports, compatible with AirLink Tools -> Import Data.
 
-No SAS4 writes. Only the explicit recovery export may include subscriber passwords.
+No AirLink writes. Only the explicit recovery export may include subscriber passwords.
 Jobs and files are short-lived memory objects, never local database backups.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +21,7 @@ from .db import get_db
 from .models import audit, now
 from .online_sessions import connection_key
 
-router = APIRouter(prefix='/api/integrations/sas4/client-exports', tags=['SAS4'])
+router = APIRouter(prefix='/api/integrations/sas4/client-exports', tags=['AirLink'])
 MAX_USERS = 100000
 MAX_SECONDS = 1800
 FILE_TTL = 900
@@ -45,7 +45,7 @@ def text_value(value):
     if value is None:
         return ''
     if type(value) not in (str, int, float, bool):
-        raise ExportProblem('SAS4 returned an unsupported user field. No partial file was exported.')
+        raise ExportProblem('AirLink returned an unsupported user field. No partial file was exported.')
     value = str(value)
     if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]', value) or len(value.encode('utf-16-le')) // 2 > 32767:
         raise ExportProblem('A user field cannot be stored safely in Excel. No partial file was exported.')
@@ -70,15 +70,15 @@ def list_users(client, headers, checkpoint):
                     (total is not None and (total != count or per_page != size))):
                 raise ValueError()
         except (KeyError, ValueError, TypeError):
-            raise ExportProblem('SAS4 returned an incomplete or changing user list, or exceeded 100,000 users. Retry the export.') from None
+            raise ExportProblem('AirLink returned an incomplete or changing user list, or exceeded 100,000 users. Retry the export.') from None
         total, per_page = count, size
         for row in batch:
             if not isinstance(row, dict):
-                raise ExportProblem('SAS4 returned an invalid user list.')
+                raise ExportProblem('AirLink returned an invalid user list.')
             uid, username = row.get('id'), row.get('username')
             if (not str(uid).isdigit() or int(uid) < 1 or not isinstance(username, str) or
                     not username or str(uid) in seen or username.casefold() in usernames):
-                raise ExportProblem('SAS4 returned duplicate or invalid users. Retry the export.')
+                raise ExportProblem('AirLink returned duplicate or invalid users. Retry the export.')
             seen.add(str(uid))
             usernames.add(username.casefold())
             # Never hold password or unrelated private fields from the list response.
@@ -98,13 +98,13 @@ def export_data(connection, password, include_passwords, progress, transport=Non
 
     def checkpoint():
         if time.monotonic() - started > MAX_SECONDS:
-            raise ExportProblem('Export exceeded 30 minutes. No partial file was exported. Try again when SAS4 responds faster.')
+            raise ExportProblem('Export exceeded 30 minutes. No partial file was exported. Try again when AirLink responds faster.')
         progress(processed, total)
 
     rows, statuses, size = [], [], 0
     with sas4.sas4_session(connection, password, transport) as (client, headers):
-        # Export is an AirLink operation. Read only what this SAS4 login returns;
-        # do not require SAS4's separate native-export or permission-list feature.
+        # Export is an AirLink operation. Read only what this AirLink login returns;
+        # do not require AirLink's separate native-export or permission-list feature.
         users = list_users(client, headers, checkpoint)
         total = len(users)
         for uid, username, listed_profile, listed_parent in users:
@@ -125,20 +125,20 @@ def export_data(connection, password, include_passwords, progress, transport=Non
                 overview = result.get('data')
                 if (result.get('status') not in (200, '200') or not isinstance(overview, dict) or
                         overview.get('username') != username):
-                    raise ExportProblem('SAS4 could not supply a user password for recovery. No partial recovery file was exported.')
+                    raise ExportProblem('AirLink could not supply a user password for recovery. No partial recovery file was exported.')
                 secret = overview.get('password')
                 if not isinstance(secret, str) or not secret or re.fullmatch(r'[*•●]+', secret):
-                    raise ExportProblem('SAS4 hid or omitted a user password. Export without passwords, or use a SAS4 account that can read the actual passwords.')
+                    raise ExportProblem('AirLink hid or omitted a user password. Export without passwords, or use a AirLink account that can read the actual passwords.')
                 values['password'] = text_value(secret)
                 if not values['profile']:
                     values['profile'] = text_value(overview.get('profile_name'))
                 if len(username) < 2 or not values['profile']:
-                    raise ExportProblem('A user is missing a valid username or service profile for SAS4 import. Export without passwords to review the list.')
+                    raise ExportProblem('A user is missing a valid username or service profile for AirLink import. Export without passwords to review the list.')
                 try:
                     if values['expiration']:
                         datetime.strptime(values['expiration'], '%Y-%m-%d %H:%M:%S')
                 except ValueError:
-                    raise ExportProblem('A user expiry date is not in SAS4 import format. Export without passwords to review the list.') from None
+                    raise ExportProblem('A user expiry date is not in AirLink import format. Export without passwords to review the list.') from None
             row = [values[key] for key in COLUMNS]
             size += sum(len(value.encode('utf-8')) for value in row)
             if size > MAX_BYTES:
@@ -170,7 +170,7 @@ def worksheet(rows, widths, table=True):
         for index, value in enumerate(row):
             ref = chr(65 + index) + str(count)  # These fixed sheets contain fewer than 26 columns.
             # Escape OOXML's own _xNNNN_ notation so passwords/IDs stay literal
-            # in Excel and SAS4's spreadsheet importer as well as XML parsers.
+            # in Excel and AirLink's spreadsheet importer as well as XML parsers.
             literal = re.sub(r'_x([0-9a-fA-F]{4})_', r'_x005F_x\1_', text_value(value))
             literal = escape(literal).replace('\r', '&#13;')
             out.append(f'<c r="{ref}" s="{1 if count == 1 else 0}" t="inlineStr"><is><t xml:space="preserve">{literal}</t></is></c>')
@@ -184,19 +184,19 @@ def worksheet(rows, widths, table=True):
 
 def workbook(rows, statuses, include_passwords, account):
     guide = [
-        ['SAS4 recovery', 'Instructions'],
+        ['AirLink recovery', 'Instructions'],
         ['Exported at (UTC)', now().isoformat()],
-        ['SAS4 account', account],
-        ['Scope', f'All {len(rows)} users visible to this SAS4 account; search and page selection are ignored.'],
+        ['AirLink account', account],
+        ['Scope', f'All {len(rows)} users visible to this AirLink account; search and page selection are ignored.'],
         ['Passwords', 'Included. Store this file privately.' if include_passwords else 'NOT INCLUDED. Supply actual passwords before importing; do not import blank passwords.'],
-        ['1. Prepare SAS4', 'Create the same service profile names and manager usernames on the destination first.'],
-        ['2. Upload', 'Open Tools > Import Data in SAS4, upload this .xlsx file, then choose Users. Only the first sheet is imported.'],
+        ['1. Prepare AirLink', 'Create the same service profile names and manager usernames on the destination first.'],
+        ['2. Upload', 'Open Tools > Import Data in AirLink, upload this .xlsx file, then choose Users. Only the first sheet is imported.'],
         ['3. Map columns', 'Match each column to its header and select Ignore Header. Do not change usernames, passwords or leading zeros in Excel.'],
-        ['4. Existing users', 'Leave Update Existing Records off for missing users only. Enable it only when you intend to overwrite matching accounts, if your SAS4 version supports it.'],
-        ['5. Import', 'Review SAS4 validation errors and correct them before importing. Required permissions: Tools - Import Data and Users - Create.'],
-        ['Expiry', 'Dates retain SAS4 server time. A blank expiration creates an expired account.'],
+        ['4. Existing users', 'Leave Update Existing Records off for missing users only. Enable it only when you intend to overwrite matching accounts, if your AirLink version supports it.'],
+        ['5. Import', 'Review AirLink validation errors and correct them before importing. Required permissions: Tools - Import Data and Users - Create.'],
+        ['Expiry', 'Dates retain AirLink server time. A blank expiration creates an expired account.'],
         ['Account status', 'Review the Account status sheet. Excel import does not restore disabled state, MAC locks, custom RADIUS settings or site assignments; reapply these before allowing access.'],
-        ['Limitations', 'This is a subscriber export, not a full RADIUS backup. Billing, balances, remaining quotas, sessions, profile definitions and manager accounts are not restored. Use SAS4 system backups for full recovery.'],
+        ['Limitations', 'This is a subscriber export, not a full RADIUS backup. Billing, balances, remaining quotas, sessions, profile definitions and manager accounts are not restored. Use AirLink system backups for full recovery.'],
         ['Source', 'https://help.snono-systems.com/books/sas-radius/page/import-data'],
     ]
     sheets = [('Users', worksheet([COLUMNS, *rows], [24, 24, 25, 24, 23, 22, 22, 22, 30, 25, 22, 40, 23, 23, 22])),
@@ -249,7 +249,7 @@ class ExportJobs:
             timer = threading.Timer(MAX_SECONDS + 60, self.forget, args=(token,))
             timer.daemon = True
             job = {'key': key, 'status': 'working', 'processed': 0, 'total': None,
-                   'include_passwords': include_passwords, 'filename': 'airlink-sas4-users-' + now().strftime('%Y%m%d-%H%M%S') + '.xlsx',
+                   'include_passwords': include_passwords, 'filename': 'airlink-users-' + now().strftime('%Y%m%d-%H%M%S') + '.xlsx',
                    'expires': time.monotonic() + MAX_SECONDS + 60, 'timer': timer}
             self.entries[token] = job
             if self.pool is None:
@@ -270,7 +270,7 @@ class ExportJobs:
         except (ExportProblem, sas4.SAS4Error) as exc:
             result = {'status': 'failed', 'error': str(exc)}
         except Exception:
-            result = {'status': 'failed', 'error': 'The export could not finish. No partial file was exported. Retry or check SAS4 connectivity.'}
+            result = {'status': 'failed', 'error': 'The export could not finish. No partial file was exported. Retry or check AirLink connectivity.'}
         with self.lock:
             job = self.entries.get(token)
             if job is not None:
