@@ -305,6 +305,9 @@ def install():
             verify_package(meta)
             if shutil.disk_usage("/").free < meta["size"] * 3 + 1024**3:
                 raise RuntimeError("Insufficient update/backup space")
+            subprocess.run(["/usr/sbin/runuser", "-u", "airlink", "--",
+                            "/opt/airlink/venv/bin/python",
+                            "/opt/airlink/deployment/runtime_environment.py", "check"], check=True)
             health_check()
         except Exception as exc:
             atomic(ROOT / "state.json", {"status": "rejected", "error": str(exc),

@@ -130,3 +130,22 @@ def test_background_job_cannot_switch_release_after_owner_approval(publisher, mo
     state = update.status()['state']
     assert state['status'] == 'rejected' and state['recovery_required'] is False
     assert len(calls) == 1  # No health command, stop, migration or install was run.
+
+
+def test_environment_preflight_failure_never_stops_services(publisher, monkeypatch):
+    import subprocess
+    meta, publish = publisher
+    publish()
+    update.action('check', {})
+    monkeypatch.setattr(update, 'verify_package', lambda meta: None)
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        raise subprocess.CalledProcessError(1, command)
+    monkeypatch.setattr(update.subprocess, 'run', run)
+    with pytest.raises(subprocess.CalledProcessError):
+        update.install()
+    assert len(calls) == 1
+    assert calls[0][-2:] == ['/opt/airlink/deployment/runtime_environment.py', 'check']
+    state = update.status()['state']
+    assert state['status'] == 'rejected' and state['recovery_required'] is False

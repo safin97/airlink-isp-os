@@ -64,3 +64,7 @@ The Mac development preview performs real signed release checks but denies packa
 Owners can select **Restart system** beside **Schedule update**, even when no new release is available. Confirm the interruption to restart the whole AirLink PC. The dashboard polls through disconnection and reports success only after the Linux boot identity changes. If the server does not return within five minutes, it asks the owner to check the PC instead of claiming success.
 
 The privileged controller shares the updater lock, rejects restart during queued/active or failed installations, and prevents update installation while a restart is pending. Requests use a fixed delayed systemd action and are audited. The Mac preview cannot restart the host. Version 0.1.3-dev is distributed as a signed application package; the installer ISO remains 0.1.2-dev.
+
+## Settings containing spaces
+
+Version 0.1.53-dev fixes migration and analytics-recovery scripts that previously shell-sourced `/etc/airlink/airlink.env`. Maintenance now loads EnvironmentFile settings as data, preserving spaces and literal shell characters without executing them. New update jobs validate the configuration before stopping services. An existing failed update still requires local review and verified recovery; downloading a newer package does not reset this safeguard.
