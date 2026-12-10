@@ -46,14 +46,23 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
       const {'queued', 'installing'}.contains(installation['status']);
   bool get restartPending => service['restart']?['pending'] == true;
   bool get restartSupported => service['restart_supported'] == true;
+  bool get downloading => service['transfer']?['status'] == 'downloading';
+  bool get operationActive =>
+      service['operation_active'] == true || downloading;
 
   @override
   void initState() {
     super.initState();
     refresh(check: true);
     timer = Timer.periodic(const Duration(seconds: 3), (tick) {
-      if (busy || installing || restartPending || tick.tick % 10 == 0) {
-        refresh(check: !busy && !installing && !restartPending);
+      if (busy ||
+          operationActive ||
+          installing ||
+          restartPending ||
+          tick.tick % 10 == 0) {
+        refresh(
+          check: !busy && !operationActive && !installing && !restartPending,
+        );
       }
     });
   }
@@ -76,6 +85,8 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
       setState(() => snapshot = data);
       if (check &&
           canEdit &&
+          !busy &&
+          !operationActive &&
           data['state']?['configured'] == true &&
           !const {
             'queued',
@@ -101,6 +112,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
     if (!canEdit ||
         !restartSupported ||
         busy ||
+        operationActive ||
         installing ||
         recovering ||
         restartPending) {
@@ -183,7 +195,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
   Future<void> updateNow() async {
     if (!canEdit) return;
     final release = available;
-    if (release == null || busy || !installSupported) return;
+    if (release == null || busy || operationActive || !installSupported) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -211,7 +223,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
   Future<void> scheduleUpdate() async {
     if (!canEdit) return;
     final release = available;
-    if (release == null || busy || !installSupported) return;
+    if (release == null || busy || operationActive || !installSupported) return;
     final controller = TextEditingController();
     final at = await showDialog<String>(
       context: context,
@@ -259,6 +271,67 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
     await runUpdate(Map<String, dynamic>.from(release), at: at);
   }
 
+  Future<void> prepareDownload(Map<String, dynamic> expected) async {
+    Object? requestError;
+    try {
+      final response = await widget.api.request(
+        '/updates/download',
+        method: 'POST',
+        body: {...expected, 'background': true},
+      );
+      // Older controllers complete the download before replying.
+      if (response['status'] != 'downloading') return;
+    } catch (e) {
+      // A disconnected request does not cancel the server's download.
+      requestError = e;
+    }
+    final deadline = DateTime.now().add(const Duration(hours: 1));
+    while (mounted && DateTime.now().isBefore(deadline)) {
+      Map<String, dynamic> data;
+      try {
+        data = Map<String, dynamic>.from(await widget.api.request('/updates'));
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => phase = 'Reconnecting to check download progress…');
+        await Future<void>.delayed(const Duration(seconds: 3));
+        continue;
+      }
+      if (!mounted) return;
+      setState(() => snapshot = data);
+      final transfer = service['transfer'] as Map? ?? {};
+      if (transfer['version'] != expected['version'] ||
+          transfer['sequence'] != expected['sequence']) {
+        throw requestError ??
+            StateError(
+              'The prepared release changed. Check again before updating.',
+            );
+      }
+      if (transfer['status'] == 'failed') {
+        throw StateError(
+          transfer['error']?.toString() ?? 'Download failed. Retry the update.',
+        );
+      }
+      if (transfer['status'] == 'verified' &&
+          service['operation_active'] != true) {
+        return;
+      }
+      if (transfer['status'] != 'downloading' &&
+          transfer['status'] != 'verified') {
+        throw requestError ??
+            StateError(
+              'Download status is unavailable. Check the server before retrying.',
+            );
+      }
+      setState(() => phase = 'Downloading signed update…');
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    if (mounted) {
+      throw StateError(
+        'The download has not reported completion. Check its progress before retrying.',
+      );
+    }
+  }
+
   Future<void> runUpdate(Map<String, dynamic> release, {String? at}) async {
     final local = release['upload_token'] != null;
     final expected = {
@@ -276,11 +349,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
     });
     try {
       if (!local) {
-        await widget.api.request(
-          '/updates/download',
-          method: 'POST',
-          body: expected,
-        );
+        await prepareDownload(expected);
         if (!mounted) return;
         setState(() => phase = 'Verifying package…');
         await widget.api.request(
@@ -375,7 +444,14 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
   }
 
   Future<void> localUpdate() async {
-    if (!canEdit || busy || installing || recovering || restartPending) return;
+    if (!canEdit ||
+        busy ||
+        operationActive ||
+        installing ||
+        recovering ||
+        restartPending) {
+      return;
+    }
     setState(() {
       busy = true;
       localDialog = true;
@@ -400,11 +476,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
     final transfer = service['transfer'] as Map? ?? {};
     final total = (transfer['total'] as num?)?.toDouble() ?? 0;
     final received = (transfer['received'] as num?)?.toDouble() ?? 0;
-    final progress =
-        busy &&
-            phase == 'Downloading signed update…' &&
-            transfer['status'] == 'downloading' &&
-            total > 0
+    final progress = downloading && total > 0
         ? (received / total).clamp(0.0, 1.0)
         : null;
     final canInstall =
@@ -413,6 +485,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
         installSupported &&
         release != null &&
         !busy &&
+        !operationActive &&
         !checking &&
         !installing &&
         !recovering &&
@@ -422,6 +495,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
         canEdit &&
         restartSupported &&
         !busy &&
+        !operationActive &&
         !checking &&
         !installing &&
         !recovering &&
@@ -488,11 +562,18 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
             'The last installation failed. Review local recovery before retrying.',
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if ((busy && !localDialog) || installing || restartPending) ...[
+        if ((busy && !localDialog) ||
+            operationActive ||
+            installing ||
+            restartPending) ...[
           const SizedBox(height: 16),
           Text(
             phase ??
-                (restartPending
+                (downloading
+                    ? 'Downloading signed update…'
+                    : operationActive
+                    ? 'An update operation is running on the server…'
+                    : restartPending
                     ? 'System restart requested. Waiting for the server…'
                     : 'Installation is running on the server…'),
           ),
@@ -514,6 +595,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
                   canEdit &&
                       (configured || snapshot == null) &&
                       !busy &&
+                      !operationActive &&
                       !checking &&
                       !installing
                   ? () => refresh(check: true)
@@ -530,6 +612,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
                       installSupported &&
                       service['local_update_supported'] == true &&
                       !busy &&
+                      !operationActive &&
                       !installing &&
                       !recovering &&
                       !restartPending

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -158,16 +159,39 @@ def restart_system(payload, *, poweroff=False):
         return {'status': 'restart_requested', 'boot_id': status['boot_id'], 'delay_seconds': 5}
 
 
+def operation_active():
+    ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(ROOT / 'lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def status():
     installed = read(ROOT / "installed.json", {"sequence": 0})
     available = read(ROOT / "verified.json", None)
     if available and available["sequence"] <= installed["sequence"]:
         available = None
+    # Read progress while holding the free lock so a newly started worker cannot
+    # be mistaken for an interrupted download between the probe and the read.
+    ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(ROOT / 'lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            active = False
+        except BlockingIOError:
+            active = True
+        transfer = read(ROOT / 'transfer.json', {})
+        if not active and transfer.get('status') == 'downloading':
+            transfer = {**transfer, 'status': 'failed',
+                        'error': 'The download was interrupted. Retry the update.'}
     return {"configured": CONFIG.exists() and KEY.exists(), "rollback_supported": False,
             "local_update_supported": KEY.exists(),
             "install_supported": True, "restart_supported": True, "restart": restart_status(),
             "state": read(ROOT / "state.json", {"status": "idle"}),
-            "transfer": read(ROOT / "transfer.json", {}),
+            "transfer": transfer, "operation_active": active,
             "last_check": read(ROOT / "check.json", None),
             "available": available}
 
@@ -196,6 +220,37 @@ def check_release():
         candidate.unlink(missing_ok=True)
 
 
+def download_package(meta):
+    def progress(received, total):
+        atomic(ROOT / 'transfer.json', {'status': 'downloading', 'version': meta['version'],
+               'sequence': meta['sequence'], 'received': received, 'total': total})
+    try:
+        # A retry must revalidate the bytes, not trust an old progress marker.
+        try:
+            if not (ROOT / 'package.deb').is_file():
+                raise FileNotFoundError('No downloaded package')
+            verify_package(meta)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            download(meta['url'], ROOT / 'package.deb', meta['size'], progress=progress)
+            verify_package(meta)
+        atomic(ROOT / 'transfer.json', {'status': 'verified', 'version': meta['version'],
+               'sequence': meta['sequence'], 'received': meta['size'], 'total': meta['size']})
+    except Exception as exc:
+        atomic(ROOT / 'transfer.json', {'status': 'failed', 'version': meta['version'],
+               'sequence': meta['sequence'], 'error': str(exc)})
+        raise
+
+
+def background_download(meta, lock):
+    # The duplicated descriptor keeps the already acquired flock held across
+    # the request's return. Only this worker's completion releases it.
+    with lock:
+        try:
+            download_package(meta)
+        except Exception:
+            pass  # Failure is persisted by download_package for status polling.
+
+
 def action(name, payload):
     ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
     if name == "status":
@@ -203,7 +258,10 @@ def action(name, payload):
     if not KEY.exists() or (not name.startswith('local.') and not CONFIG.exists()):
         raise ValueError("No trusted release source is configured. Install the publisher public key locally.")
     with open(ROOT / "lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('An update operation is already in progress. Wait for it to finish; do not start another update.') from None
         if name.startswith('local.'):
             from .local import action as local_action
             return local_action(name.removeprefix('local.'), payload)
@@ -218,18 +276,18 @@ def action(name, payload):
         if any(field in payload and payload[field] != meta[field] for field in ("version", "sequence")):
             raise ValueError("Release changed. Check again before updating.")
         if name == "download":
-            def progress(received, total):
-                atomic(ROOT / "transfer.json", {"status": "downloading", "version": meta["version"],
-                       "sequence": meta["sequence"], "received": received, "total": total})
-            progress(0, meta["size"])
-            try:
-                download(meta["url"], ROOT / "package.deb", meta["size"], progress=progress)
-                verify_package(meta)
-                atomic(ROOT / "transfer.json", {"status": "verified", "version": meta["version"],
-                       "sequence": meta["sequence"], "received": meta["size"], "total": meta["size"]})
-            except Exception as exc:
-                atomic(ROOT / "transfer.json", {"status": "failed", "error": str(exc)})
-                raise
+            atomic(ROOT / 'transfer.json', {'status': 'downloading', 'version': meta['version'],
+                   'sequence': meta['sequence'], 'received': 0, 'total': meta['size']})
+            if payload.get('background') is True:
+                worker_lock = os.fdopen(os.dup(lock.fileno()), 'w')
+                try:
+                    threading.Thread(target=background_download, args=(meta, worker_lock),
+                                     name='airlink-update-download', daemon=True).start()
+                except Exception:
+                    worker_lock.close()
+                    raise
+                return {'version': meta['version'], 'sequence': meta['sequence'], 'status': 'downloading'}
+            download_package(meta)
         elif name == "verify":
             verify_package(meta)
         elif name in ("install", "schedule"):

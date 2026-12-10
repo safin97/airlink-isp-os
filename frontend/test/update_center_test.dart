@@ -162,6 +162,163 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final disconnected in [false, true]) {
+    testWidgets('Slow download survives request disconnect: $disconnected', (
+      tester,
+    ) async {
+      final actions = <String>[];
+      var started = false;
+      var complete = false;
+      var installed = false;
+      final api = Api(
+        client: MockClient((request) async {
+          if (request.method == 'POST') {
+            actions.add(request.url.path);
+            if (request.url.path == '/api/updates/download') {
+              expect(jsonDecode(request.body)['background'], isTrue);
+              started = true;
+              if (disconnected) throw http.ClientException('Request timed out');
+              return json({'status': 'downloading'});
+            }
+            if (request.url.path == '/api/updates/install') installed = true;
+            return json(release());
+          }
+          return json({
+            'current_version': installed ? '0.2.0' : '0.1.0',
+            'state': {
+              'configured': true,
+              'operation_active': started && !complete,
+              'available': release(),
+              'state': installed
+                  ? {'status': 'installed', 'version': '0.2.0', 'finished': 123}
+                  : {'status': 'idle'},
+              if (started)
+                'transfer': {
+                  'version': '0.2.0',
+                  'sequence': 2,
+                  'status': complete ? 'verified' : 'downloading',
+                  'received': 50,
+                  'total': 100,
+                },
+            },
+            'history': [],
+          });
+        }),
+      );
+      await mount(tester, api);
+      final button = find.widgetWithText(FilledButton, 'Update now');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button.last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 181));
+      await tester.pump();
+      expect(actions, ['/api/updates/check', '/api/updates/download']);
+      expect(find.text('Downloading signed update…'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        .5,
+      );
+      complete = true;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(actions, [
+        '/api/updates/check',
+        '/api/updates/download',
+        '/api/updates/verify',
+        '/api/updates/install',
+      ]);
+      expect(find.text('Update installed successfully.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'Reopening during download shows progress and prevents duplicate actions',
+    (tester) async {
+      var downloading = true;
+      final actions = <String>[];
+      final api = Api(
+        client: MockClient((request) async {
+          if (request.method == 'POST') {
+            actions.add(request.url.path);
+            return json(release());
+          }
+          return json({
+            'state': {
+              'configured': true,
+              'restart_supported': true,
+              'local_update_supported': true,
+              'operation_active': downloading,
+              'available': release(),
+              'state': {'status': 'idle'},
+              'transfer': {
+                'status': downloading ? 'downloading' : 'verified',
+                'received': 50,
+                'total': 100,
+              },
+            },
+            'history': [],
+          });
+        }),
+      );
+      // An active determinate progress indicator does not settle.
+      api.user = {'role': 'owner'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: UpdateCenter(api: api)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
+      expect(actions, isEmpty);
+      expect(find.text('Downloading signed update…'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Update now'),
+            )
+            .onPressed,
+        isNull,
+      );
+      for (final label in [
+        'Check again',
+        'Schedule update',
+        'Update from file',
+        'Restart system',
+      ]) {
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, label),
+              )
+              .onPressed,
+          isNull,
+        );
+      }
+      downloading = false;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Update now'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(actions, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Local preview fetches release details but cannot install', (
     tester,
   ) async {

@@ -1,5 +1,8 @@
 import base64
 import json
+import fcntl
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -130,6 +133,70 @@ def test_background_job_cannot_switch_release_after_owner_approval(publisher, mo
     state = update.status()['state']
     assert state['status'] == 'rejected' and state['recovery_required'] is False
     assert len(calls) == 1  # No health command, stop, migration or install was run.
+
+
+@pytest.mark.parametrize('fail', [False, True])
+def test_async_download_holds_lock_after_request_and_reports_outcome(publisher, monkeypatch, fail):
+    meta, publish = publisher
+    publish()
+    update.action('check', {})
+    started, finish = threading.Event(), threading.Event()
+    def fetch(url, path, limit, progress=None):
+        progress(50, limit)
+        started.set()
+        assert finish.wait(5)
+        if fail:
+            raise TimeoutError('Download timed out')
+        path.write_bytes(b'x' * limit)
+    monkeypatch.setattr(update, 'download', fetch)
+    monkeypatch.setattr(update, 'verify_package', lambda meta: None)
+    try:
+        result = update.action('download', {**meta, 'background': True})
+        assert result['status'] == 'downloading'
+        assert started.wait(2)
+        assert update.status()['operation_active'] is True
+        assert update.status()['transfer']['received'] == 50
+        for name in ('check', 'download', 'verify', 'install', 'local.begin'):
+            with pytest.raises(ValueError, match='already in progress') as exc:
+                update.action(name, meta)
+            assert 'Errno' not in str(exc.value)
+    finally:
+        finish.set()
+        deadline = time.monotonic() + 5
+        while update.operation_active() and time.monotonic() < deadline:
+            time.sleep(.01)
+    assert not update.operation_active()
+    transfer = update.status()['transfer']
+    assert transfer['status'] == ('failed' if fail else 'verified')
+    assert transfer['sequence'] == meta['sequence']
+    if fail:
+        assert transfer['error'] == 'Download timed out'
+
+
+def test_cached_download_revalidates_without_network(publisher, monkeypatch):
+    meta, publish = publisher
+    publish()
+    update.action('check', {})
+    (update.ROOT / 'package.deb').write_bytes(b'x' * meta['size'])
+    checked = []
+    monkeypatch.setattr(update, 'verify_package', lambda value: checked.append(value))
+    monkeypatch.setattr(update, 'download', lambda *a, **k: pytest.fail('Must reuse verified bytes'))
+    update.action('download', meta)
+    assert checked == [meta]
+    assert update.status()['transfer']['status'] == 'verified'
+
+
+def test_stale_download_is_retryable_without_removing_lock(publisher):
+    meta, _ = publisher
+    update.atomic(update.ROOT / 'transfer.json', {**meta, 'status': 'downloading'})
+    with open(update.ROOT / 'lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert update.status()['transfer']['status'] == 'downloading'
+    state = update.status()
+    assert state['operation_active'] is False
+    assert state['transfer']['status'] == 'failed'
+    assert 'interrupted' in state['transfer']['error']
+    assert (update.ROOT / 'lock').exists()
 
 
 def test_environment_preflight_failure_never_stops_services(publisher, monkeypatch):

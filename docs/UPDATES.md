@@ -68,3 +68,9 @@ The privileged controller shares the updater lock, rejects restart during queued
 ## Settings containing spaces
 
 Version 0.1.53-dev fixes migration and analytics-recovery scripts that previously shell-sourced `/etc/airlink/airlink.env`. Maintenance now loads EnvironmentFile settings as data, preserving spaces and literal shell characters without executing them. New update jobs validate the configuration before stopping services. An existing failed update still requires local review and verified recovery; downloading a newer package does not reset this safeguard.
+
+## Slow downloads and temporary locks
+
+From 0.1.54-dev, the dashboard requests a background download and polls its progress instead of waiting for the entire transfer in one HTTP request. It also reconnects to a matching transfer after a request timeout. Reopening the page displays ongoing progress and disables conflicting actions. After that download completes, select Update now to continue if the original page was closed; the server revalidates and reuses the existing package.
+
+The server holds the same maintenance lock throughout download and verification. A concurrent action receives a clear update-in-progress message instead of raw Errno 11. A controller restart releases its operating-system lock; stale progress is reported as interrupted and can be retried without deleting a lock file. Package signatures, release pinning, size, digest, identity and recovery checks remain required. Older dashboards can still use the synchronous download API; these improvements become available after this release is installed.
