@@ -13,7 +13,9 @@ if [ "${1:-}" = --owner-data ]; then
 fi
 install -d -m 0700 /var/backups/airlink
 backup_dir=$(mktemp -d "/var/backups/airlink/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-runuser -u postgres -- pg_dump -Fc "${dump_options[@]}" airlink > "$backup_dir/database.dump"
+# Keep every selected row and the same restore format, with less CPU time while
+# application services are paused for an update or recovery backup.
+runuser -u postgres -- pg_dump -Fc -Z1 "${dump_options[@]}" airlink > "$backup_dir/database.dump"
 configuration=(etc/airlink etc/NetworkManager/system-connections etc/nginx)
 # These are owner settings, not controller logs, job queues or update artifacts.
 for item in var/lib/airlink-system/network.json var/lib/airlink-system/ssh/settings.json var/lib/airlink-system/mega-backup/settings.enc var/lib/airlink-system/mega-backup/settings.key; do

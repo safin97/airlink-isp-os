@@ -6,6 +6,8 @@ The timer never installs, schedules installation or restarts the appliance. Inst
 
 If a release has just appeared or background preparation has not finished, the remaining download time still depends on the appliance's connection to the release server.
 
+Full update backups use PostgreSQL custom-format compression level 1 to reduce CPU time while services are paused. The full database remains included; compression can produce larger backup files than the previous default.
+
 To inspect preparation:
 
 ```sh
