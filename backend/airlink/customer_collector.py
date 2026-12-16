@@ -7,6 +7,7 @@ from .models import User, SAS4UserConnection
 from .customer_probes import service as probes
 from .online_sessions import service as sessions
 from .sas4_dashboard import service as dashboards
+from .session_telemetry import record_readings
 
 log = logging.getLogger(__name__)
 PAGE_SIZE = 32
@@ -73,6 +74,7 @@ class CustomerCollector:
                         offset = 0
                     batch = rows[offset:offset + capacity]
                     probes.enrich(db, user, {'clients': batch})
+                    record_readings(db, user, batch)
                     self.pages[user.id] = offset + len(batch) if offset + len(batch) < len(rows) else 0
                 except Exception as exc:
                     log.debug('Customer account collection deferred (%s)', type(exc).__name__)

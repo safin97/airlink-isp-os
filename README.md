@@ -32,6 +32,8 @@ Owners can use **Settings → Backups** to [download encrypted backups or restor
 
 On installed Linux appliances, **Diagnostics → System terminal** opens an [owner-only browser root shell](docs/SYSTEM-TERMINAL.md) after password verification.
 
+**Settings → AirLink services** lets owners [restart monitoring, the API/dashboard and alerts](docs/SERVICE-RESTARTS.md) individually or together, with confirmation and verified restart results.
+
 **Settings → SSH remote access** configures [PuTTY / SSH access on port 2742](docs/SSH.md) with the owner's AirLink login password, a dedicated SSH username and allowed client IP addresses.
 
 ## Test

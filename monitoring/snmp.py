@@ -128,6 +128,20 @@ async def read_table(engine, auth, target, oid, textual=False):
     return rows
 
 
+async def reachable(address, credentials, timeout=1):
+    """One uptime request for availability; never walk telemetry tables here."""
+    auth = authentication(credentials)
+    engine = SnmpEngine()
+    try:
+        target = await UdpTransportTarget.create((address, 161), timeout=timeout, retries=0)
+        error, status, _, binds = await get_cmd(engine, auth, target, ContextData(),
+            ObjectType(ObjectIdentity(UPTIME)), lookupMib=False)
+        return bool(not error and not status and binds and
+                    not isinstance(binds[0][1], (NoSuchObject, NoSuchInstance, EndOfMibView)))
+    finally:
+        engine.close_dispatcher()
+
+
 async def collect(address, credentials, retries, vendor="generic", link_only=False, timeout=1):
     if vendor in ('mikrotik_switch', 'mikrotik_ccr'):
         vendor = 'mikrotik'

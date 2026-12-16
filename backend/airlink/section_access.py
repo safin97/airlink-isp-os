@@ -5,7 +5,7 @@ from .models import UserSectionAccess, UserSectionEdits, UserSectionDeletes, Use
 
 OPERATIONAL = ('dashboard', 'noc', 'towers', 'isp_card', 'monitoring', 'network_map', 'alerts', 'reports')
 # New capabilities never inherit legacy operational edit/delete defaults.
-ADMINISTRATIVE = ('fib_recharge', 'managers', 'inventory_admin', 'device_login',
+ADMINISTRATIVE = ('isp_user_export', 'fib_recharge', 'managers', 'inventory_admin', 'device_login',
                   'towers_api', 'card_system', 'ttlock', 'deye_management',
                   'backups', 'vpn', 'payment_gateways', 'client_portal',
                   'customer_device_access', 'device_api_access', 'telegram_bot',
@@ -124,6 +124,7 @@ def require_any(user, sections, db=None, *, write=False, delete=False):
 
 # Exact prefix boundaries prevent look-alike routes from inheriting access.
 FEATURE_ROUTES = {
+    '/api/integrations/sas4/client-exports': 'isp_user_export',
     '/api/integrations/ttlock': 'ttlock', '/api/card-system': 'card_system',
     '/api/vpn': 'vpn', '/api/backups': 'backups',
     '/api/towers-api-profiles': 'towers_api',
@@ -158,6 +159,9 @@ def has_capability(user, feature, db=None, *, write=False, delete=False):
 
 
 def request_action(method, path, body=None):
+    if (path == '/api/integrations/sas4/client-exports' or
+            path.startswith('/api/integrations/sas4/client-exports/')):
+        return 'view'  # Creating/canceling a workbook does not change subscriber data.
     if method in ('GET', 'HEAD', 'OPTIONS'):
         if path.startswith('/api/integrations/ttlock/') and path.endswith('/bluetooth'):
             return 'edit'  # SDK lockData authorizes hardware changes.
@@ -228,9 +232,6 @@ def enforce_request(user, method, path, body=None):
         return require(('isp_card', 'noc'))
     if path == '/api/integrations/sas4/online-count':
         return require(('noc',))
-    if (path == '/api/integrations/sas4/client-exports' or
-            path.startswith('/api/integrations/sas4/client-exports/') and path.endswith('/cancel')) and method == 'POST':
-        return require_any(user, ('isp_card',))  # AirLink export reads only the users returned by this AirLink connection.
     if path == '/api/integrations/sas4/online-device/login' and method == 'POST':
         return require_any(user, ('isp_card',))  # Credentials in body; this operation only reads.
     if path.startswith(('/api/integrations/sas4/', '/api/payments/')):

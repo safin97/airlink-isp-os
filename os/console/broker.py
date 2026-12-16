@@ -22,6 +22,8 @@ from console.gpu import detect as detect_gpus
 from console.driver_health import collect as collect_driver_health
 from console.web_terminal import service as terminal_service
 from console.remote_ssh import action as ssh_action
+from console.service_controls import action as service_controls_action
+from console.performance import action as performance_action
 from cloud_backups.download import service as download_backup_service
 from cloud_backups.mega_service import service as mega_backup_service
 
@@ -106,6 +108,10 @@ class Handler(socketserver.StreamRequestHandler):
                 result = diagnostics()
             elif name == "system.restart":
                 result = restart_system(payload)
+            elif name.startswith('performance.'):
+                result = performance_action(name.split('.', 1)[1], payload)
+            elif name.startswith('services.'):
+                result = service_controls_action(name.split('.', 1)[1], payload)
             elif name.startswith('terminal.'):
                 result = terminal_service.action(name.split('.', 1)[1], payload)
             elif name.startswith('ssh.'):

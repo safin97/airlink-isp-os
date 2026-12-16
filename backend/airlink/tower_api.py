@@ -63,6 +63,7 @@ def save(db, tower_id, data, user):
     # New credentials must produce a new poll before old results are displayed.
     for device in db.scalars(select(Device).where(Device.tower_id == tower_id)):
         device.last_poll = None
+        device.last_availability_check = None
         device.status = 'unknown'
         device.failures = 0
         device.down_since = None

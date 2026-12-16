@@ -69,6 +69,18 @@ void main() {
       'search': 'Ali',
       'count': '50',
     });
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(requests.last.queryParameters, {
+      'page': '1',
+      'search': '',
+      'count': '50',
+    });
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    expect(find.byTooltip('Clear search'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -523,7 +535,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Sas4Clients(api: api)));
     await tester.pumpAndSettle();
     expect(
-      find.text('Manager access is required to connect and view AirLink clients.'),
+      find.text(
+        'Manager access is required to connect and view AirLink clients.',
+      ),
       findsOneWidget,
     );
   });

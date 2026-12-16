@@ -106,7 +106,10 @@ void main() {
         } else {
           await tester.enterText(find.byType(TextFormField).first, 'new.staff');
           await tester.enterText(
-            find.byType(TextFormField).last,
+            find.widgetWithText(
+              TextFormField,
+              'Password (at least 14 characters)',
+            ),
             'Example-Test-Password-534!',
           );
         }

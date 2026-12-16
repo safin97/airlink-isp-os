@@ -75,6 +75,8 @@ void main() {
       expect(find.byType(Sas4UserDetails), findsNothing);
       await tester.tap(find.text('customer'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('View profile'));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<Sas4UserDetails>(find.byType(Sas4UserDetails)).userId,
         7,

@@ -96,6 +96,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('customer'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('View profile'));
+      await tester.pumpAndSettle();
       expect(find.text('customer • User information'), findsOneWidget);
       // Locate through TextField decoration; TextFormField keeps its builder configuration private.
       Finder input(String label) => find.byWidgetPredicate(
@@ -126,6 +128,8 @@ void main() {
       expect(find.text('Users list'), findsOneWidget);
       expect(requests.where((r) => r.method == 'PUT'), isEmpty);
       await tester.tap(find.text('customer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View profile'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(input('First name')).controller!.text,

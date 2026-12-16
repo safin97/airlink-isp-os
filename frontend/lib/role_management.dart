@@ -380,6 +380,10 @@ class _RoleEditorState extends State<RoleEditor> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
+                  'Excel export is owner-only by default. Enable View for both ISP Card and Export all users to Excel to allow an access role to export.',
+                ),
+                const SizedBox(height: 8),
+                const Text(
                   'FIB Bank recharge requires Read and Edit for both ISP Card and FIB Bank recharge. Bank setup requires a separate Payment setup permission.',
                 ),
                 const SizedBox(height: 8),

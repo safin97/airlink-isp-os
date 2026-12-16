@@ -1,5 +1,22 @@
 // UI copy: English key → Kurdish Badini (Arabic script), Arabic.
 const translations = <String, List<String>>{
+  "Matching users": ["بکارهێنەرێن گونجای", "المستخدمون المطابقون"],
+  "Matching records": ["تۆمارێن گونجای", "السجلات المطابقة"],
+  "On this page": ["ل ڤێ لاپەڕێ", "في هذه الصفحة"],
+  "Online sessions": ["دانیشتنێن سەرهێڵ", "الجلسات المتصلة"],
+  "Clear search": ["لێگەریانێ پاک بکە", "مسح البحث"],
+  "Updates automatically": ["ب خۆکار دهێتە نووکرن", "يتحدث تلقائياً"],
+  "View details": ["وردەکاریان ببینە", "عرض التفاصيل"],
+  "Connection details": ["وردەکاریێن گرێدانێ", "تفاصيل الاتصال"],
+  "Users per page": ["بکارهێنەر ل هەر لاپەڕێ", "مستخدمون لكل صفحة"],
+  "What would you like to do?": ["دێ چ بکەی؟", "ماذا تريد أن تفعل؟"],
+  "Find a customer, check a connection, or review activity.": [
+    "کریارەکی ببینە، گرێدانەکێ بپشکنە، یان چالاکیێ ببینە.",
+    "ابحث عن عميل أو افحص اتصالاً أو راجع النشاط.",
+  ],
+  "Find customer / recharge": ["دیتنا کریاری / پڕکرن", "بحث عن عميل / شحن"],
+  "Check connections": ["گرێدانان بپشکنە", "فحص الاتصالات"],
+  "View reports": ["ڕاپۆرتان ببینە", "عرض التقارير"],
   "Recharge with PIN": ["پڕکرن ب کۆدێ کارتێ", "الشحن برمز البطاقة"],
   "Enter the PIN from your recharge card, then press Recharge card.": [
     "کۆدێ کارتا خۆ بنڤیسە، پاشی ل پڕکرنا کارتێ بدە.",
@@ -108,12 +125,18 @@ const translations = <String, List<String>>{
     "تأكيد كلمة المرور الجديدة",
   ],
   "AirLink connection": ["گرێدانا AirLink", "اتصال AirLink"],
-  "AirLink manager username": ["ناڤێ ڕێڤەبەرێ AirLink", "اسم مستخدم مدير AirLink"],
+  "AirLink manager username": [
+    "ناڤێ ڕێڤەبەرێ AirLink",
+    "اسم مستخدم مدير AirLink",
+  ],
   "AirLink manager password": [
     "پەیڤا نهێنی یا ڕێڤەبەرێ AirLink",
     "كلمة مرور مدير AirLink",
   ],
-  "Save AirLink connection": ["گرێدانا AirLink پاشەکەفت بکە", "حفظ اتصال AirLink"],
+  "Save AirLink connection": [
+    "گرێدانا AirLink پاشەکەفت بکە",
+    "حفظ اتصال AirLink",
+  ],
   "Edit": ["دەستکاریکرن", "تعديل"],
   "Save": ["پاشەکەفتکرن", "حفظ"],
   "Save changes": ["پاشەکەفتکرنا گوهۆڕینان", "حفظ التغييرات"],
@@ -338,7 +361,10 @@ const translations = <String, List<String>>{
     "هەژمارا تە یا AirLink • هەر ٣٠ چرکەیان دهێتە نووکرن",
     "حسابك في AirLink • يتحدث كل ٣٠ ثانية",
   ],
-  "AirLink permission required": ["دەستهەلاتا AirLink پێدڤیە", "مطلوب صلاحية AirLink"],
+  "AirLink permission required": [
+    "دەستهەلاتا AirLink پێدڤیە",
+    "مطلوب صلاحية AirLink",
+  ],
   "Your edits stay unsaved": [
     "گوهۆڕینێن تە ناهێنە پاشەکەفتکرن",
     "تبقى تعديلاتك غير محفوظة",

@@ -16,11 +16,13 @@ class Sas4Clients extends StatefulWidget {
   final Api api;
   final bool showDashboard;
   final bool showOnline;
+  final ValueChanged<int>? onNavigate;
   const Sas4Clients({
     super.key,
     required this.api,
     this.showDashboard = true,
     this.showOnline = false,
+    this.onNavigate,
   });
   @override
   State<Sas4Clients> createState() => _Sas4ClientsState();
@@ -151,8 +153,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     }
   }
 
-  Future<void> openUser(dynamic row) async {
-    if (viewingUser) return;
+  Future<void> openUser(dynamic row, {bool recharge = false}) async {
+    if (viewingUser ||
+        (recharge && !canEditSection(widget.api.user ?? {}, 'isp_card'))) {
+      return;
+    }
     viewingUser = true;
     try {
       var id = int.tryParse('${row['id']}');
@@ -167,14 +172,25 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         }
       }
       if (!mounted) return;
-      final saved = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(
-          builder: (_) => Sas4Theme(
-            child: Sas4UserDetails(api: widget.api, userId: id!),
-          ),
-        ),
-      );
+      final saved = recharge
+          ? await showDialog<bool>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => Sas4Recharge(api: widget.api, userId: id!),
+            )
+          : await Navigator.of(context).push<bool>(
+              MaterialPageRoute(
+                builder: (_) => Sas4Theme(
+                  child: Sas4UserDetails(api: widget.api, userId: id!),
+                ),
+              ),
+            );
       if (mounted && saved == true) {
+        if (recharge) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: AppText('Card recharged successfully.')),
+          );
+        }
         fetch(page: result?['page'] as int? ?? 1, quiet: true);
       }
     } catch (e) {
@@ -182,32 +198,6 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    } finally {
-      viewingUser = false;
-    }
-  }
-
-  Future<void> openRecharge(dynamic row) async {
-    final id = int.tryParse('${row['id']}');
-    if (id == null ||
-        id < 1 ||
-        viewingUser ||
-        !canEditSection(widget.api.user ?? {}, 'isp_card')) {
-      return;
-    }
-    viewingUser = true;
-    try {
-      final recharged = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => Sas4Recharge(api: widget.api, userId: id),
-      );
-      if (mounted && recharged == true) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: AppText('Card recharged successfully.')),
-        );
-        await fetch(page: result?['page'] as int? ?? 1, quiet: true);
       }
     } finally {
       viewingUser = false;
@@ -244,84 +234,262 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         Color(0xff526c78),
       ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = (constraints.maxWidth / 230).floor().clamp(1, 4);
-        final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
-        return Wrap(
-          spacing: 16,
-          runSpacing: 16,
-          children: [
-            for (final card in cards)
-              SizedBox(
-                width: width,
-                child: Sas4Metric(
-                  label: card.$1,
-                  value: dashboard?[card.$2] == null
-                      ? '—'
-                      : '${dashboard![card.$2]}',
-                  icon: card.$3,
-                  color: card.$4,
-                  note: dashboard?[card.$2] == null
-                      ? (busy ? 'Loading…' : 'Unavailable')
-                      : card.$2 == 'about_to_expire'
-                      ? 'AirLink expiry window'
-                      : ['balance', 'reward_points'].contains(card.$2)
-                      ? 'Your AirLink account'
-                      : 'From AirLink',
-                ),
-              ),
-          ],
-        );
-      },
+    return Sas4SummaryGrid(
+      children: [
+        for (final card in cards)
+          Sas4Metric(
+            label: card.$1,
+            value: dashboard?[card.$2] == null ? '—' : '${dashboard![card.$2]}',
+            icon: card.$3,
+            color: card.$4,
+            note: dashboard?[card.$2] == null
+                ? (busy ? 'Loading…' : 'Unavailable')
+                : '',
+          ),
+      ],
     );
   }
 
-  Widget pageSummary(List<dynamic> rows) {
-    final online = rows
-        .where(
-          (r) => r['online'] == true || '${r['status']}'.contains('online'),
-        )
-        .length;
-    final expired = rows
-        .where((r) => '${r['status']}'.contains('expired'))
-        .length;
-    final active = rows
-        .where((r) => '${r['status']}'.startsWith('active'))
-        .length;
-    final readings = rows.where((r) => r['signal_dbm'] != null).length;
-    return Sas4SummaryGrid(
-      children: [
-        Sas4Metric(
-          label: onlineOnly ? 'Online sessions' : 'Matching users',
-          value: '${result!['total']}',
-          note: 'Current search',
-          icon: Icons.people_outline,
-          color: Sas4Style.accent,
-        ),
-        if (!onlineOnly)
-          Sas4Metric(
-            label: 'Active',
-            value: '$active',
-            note: 'On this page',
-            icon: Icons.verified_user_outlined,
-            color: const Color(0xff16834a),
+  Widget pageSummary(List<dynamic> rows) => Sas4SummaryLine(
+    items: [
+      (
+        label: onlineOnly ? 'Online sessions' : 'Matching users',
+        value: '${result!['total']}',
+      ),
+      (label: 'On this page', value: '${rows.length}'),
+    ],
+  );
+
+  Future<void> exportUsers() async {
+    if (!canExportIspUsers(widget.api.user ?? {})) return;
+    viewingUser = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => Sas4ExportDialog(api: widget.api),
+      );
+    } finally {
+      viewingUser = false;
+    }
+  }
+
+  Widget searchTools() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: search,
+              enabled: !busy,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: tr('Search users'),
+                suffixIcon: currentSearch.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: tr('Clear search'),
+                        onPressed: busy
+                            ? null
+                            : () {
+                                search.clear();
+                                fetch(newSearch: true);
+                              },
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+              ),
+              onSubmitted: (_) => fetch(newSearch: true),
+            ),
           ),
-        Sas4Metric(
-          label: onlineOnly ? 'Signal readings' : 'Online',
-          value: '${onlineOnly ? readings : online}',
-          note: 'On this page',
-          icon: Icons.wifi,
-          color: const Color(0xff16834a),
+          const SizedBox(width: 10),
+          FilledButton(
+            onPressed: busy ? null : () => fetch(newSearch: true),
+            child: const AppText('Search'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (!onlineOnly && canExportIspUsers(widget.api.user ?? {}))
+            TextButton.icon(
+              onPressed: busy ? null : exportUsers,
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const AppText('Export all users to Excel'),
+            ),
+          if (onlineOnly)
+            SizedBox(
+              width: 160,
+              child: DropdownButtonFormField<int>(
+                key: const ValueKey('online-users-page-size'),
+                initialValue: usersPerPage,
+                decoration: InputDecoration(
+                  labelText: tr('Users per page'),
+                  isDense: true,
+                ),
+                items: [
+                  for (final count in [10, 25, 50, 100])
+                    DropdownMenuItem(value: count, child: Text('$count')),
+                ],
+                onChanged: busy
+                    ? null
+                    : (count) {
+                        if (count == null || count == usersPerPage) return;
+                        setState(() => usersPerPage = count);
+                        fetch();
+                      },
+              ),
+            ),
+          const AppText(
+            'Updates automatically',
+            style: TextStyle(fontSize: 12, color: Sas4Style.muted),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget subscriberMenu(Map<String, dynamic> row) => PopupMenuButton<String>(
+    tooltip: tr('Subscriber actions'),
+    enabled:
+        (int.tryParse('${row['id']}') ?? 0) > 0 ||
+        (row['username']?.toString().isNotEmpty ?? false),
+    onSelected: (action) => openUser(row, recharge: action == 'recharge'),
+    itemBuilder: (_) => [
+      PopupMenuItem(
+        value: 'recharge',
+        enabled: canEditSection(widget.api.user ?? {}, 'isp_card'),
+        child: const Row(
+          children: [
+            Icon(Icons.add_card, size: 18),
+            SizedBox(width: 10),
+            AppText('Recharge card'),
+          ],
         ),
-        Sas4Metric(
-          label: onlineOnly ? 'Displayed sessions' : 'Expired',
-          value: '${onlineOnly ? rows.length : expired}',
-          note: 'On this page',
-          icon: Icons.schedule,
-          color: const Color(0xffb36a05),
+      ),
+      const PopupMenuItem(
+        value: 'profile',
+        child: Row(
+          children: [
+            Icon(Icons.person_outline, size: 18),
+            SizedBox(width: 10),
+            AppText('View profile'),
+          ],
         ),
-      ],
+      ),
+    ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Sas4Identity(
+        showInitials: false,
+        username: text(row['username']),
+        name: row['name']?.toString(),
+        statusColor: statusColor(statusLabel(row)),
+        statusLabel: statusLabel(row).split(' • ').map(tr).join(' • '),
+      ),
+    ),
+  );
+
+  Widget customerCard(Map<String, dynamic> row) {
+    final canOpen =
+        (int.tryParse('${row['id']}') ?? 0) > 0 ||
+        (row['username']?.toString().isNotEmpty ?? false);
+    Widget detail(String label, Widget value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppText(
+            label,
+            style: const TextStyle(color: Sas4Style.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 3),
+          value,
+        ],
+      ),
+    );
+    return Padding(
+      key: ValueKey('subscriber-card-${row['id'] ?? row['username']}'),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: Sas4Style.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              subscriberMenu(row),
+              const SizedBox(height: 12),
+              if (!onlineOnly) ...[
+                detail(
+                  'Profile',
+                  Text(
+                    text(row['profile']),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                detail('Expiration', Text(text(row['expiration']))),
+                detail('AirLink manager', Text(text(row['manager']))),
+              ] else ...[
+                detail('IP address', SelectableText(text(row['ip_address']))),
+                detail(
+                  'Device type',
+                  Text(
+                    row['vendor_label']?.toString() ?? tr('Unknown / Generic'),
+                  ),
+                ),
+                detail('Signal', telemetryCell(row, ethernet: false)),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  title: const AppText('Connection details'),
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          detail(
+                            'Ethernet speed',
+                            telemetryCell(row, ethernet: true),
+                          ),
+                          detail(
+                            'SSID',
+                            telemetryCell(row, ethernet: false, ssid: true),
+                          ),
+                          detail('Expiration', Text(text(row['expiration']))),
+                          detail('AirLink manager', Text(text(row['manager']))),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: canOpen ? () => openUser(row) : null,
+                    icon: const Icon(Icons.person_outline, size: 18),
+                    label: const AppText('View details'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -421,8 +589,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
 
   String statusLabel(dynamic row) {
     final status = text(row['status']);
-    if (row['online'] == false && (status == 'active' || status == 'expired')) {
-      return '$status • offline';
+    if (row['online'] is bool && (status == 'active' || status == 'expired')) {
+      return '$status • ${row['online'] == true ? 'online' : 'offline'}';
     }
     return status;
   }
@@ -430,9 +598,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
   Color statusColor(dynamic status) => switch (status) {
     'online' || 'active • online' => const Color(0xff168ac0),
     'active' || 'active • offline' => const Color(0xff27934a),
-    'expired' ||
-    'expired • offline' ||
-    'expired • online' => const Color(0xffbb7100),
+    'expired • online' => const Color(0xffd97706),
+    'expired' || 'expired • offline' => const Color(0xffd33d43),
     'limited' ||
     'limited • online' ||
     'expired / limited • online' => const Color(0xff8256a2),
@@ -455,6 +622,228 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     final waitingForSnapshot =
         onlineOnly &&
         (collectionStatus == 'warming' || collectionStatus == 'unavailable');
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!busy && !configured)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: AppText(
+              'Open AirLink connection below Settings in the sidebar to set up your connection.',
+            ),
+          ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        if (busy)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: LinearProgressIndicator(),
+          ),
+        if (viewingDashboard) ...[
+          if (dashboard?['collection_status'] == 'warming')
+            const Text('Waiting for the first background dashboard reading…'),
+          if (dashboard?['collection_status'] == 'unavailable')
+            const Text(
+              'AirLink dashboard is temporarily unavailable. Automatic retry is active.',
+            ),
+          if (dashboard?['collection_status'] == 'stale')
+            const Text(
+              'AirLink is temporarily unavailable. Showing the last collected dashboard.',
+            ),
+          dashboardCards(),
+          for (final warning in (dashboard?['warnings'] as List? ?? []))
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                '$warning',
+                style: TextStyle(color: const Color(0xff995000)),
+              ),
+            ),
+        ],
+        if (configured && !viewingDashboard) ...[searchTools()],
+        if (result != null && !viewingDashboard) ...[
+          const SizedBox(height: 12),
+
+          if (onlineOnly && collectionStatus == 'stale')
+            const AppText(
+              'Background refresh is delayed. Showing the last collected sessions.',
+            ),
+          if (waitingForSnapshot)
+            AppText(
+              collectionStatus == 'warming'
+                  ? 'Collecting online sessions in the background. This page will update automatically.'
+                  : 'Online sessions are temporarily unavailable. Background collection will retry automatically.',
+            ),
+          if (!waitingForSnapshot)
+            Text(
+              '${result!['total']} ${onlineOnly ? 'online users' : 'users'}',
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            ),
+          if (waitingForSnapshot)
+            const SizedBox.shrink()
+          else if (rows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: AppText('No users match this search.'),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, box) => box.maxWidth < 900
+                  ? Column(
+                      key: const ValueKey('subscriber-list'),
+                      children: [
+                        for (final row in rows)
+                          customerCard(Map<String, dynamic>.from(row)),
+                      ],
+                    )
+                  : Sas4Table(
+                      child: DataTable(
+                        showCheckboxColumn: false,
+                        headingRowHeight: 42,
+                        dataRowMinHeight: 64,
+                        dataRowMaxHeight: 64,
+                        horizontalMargin: 10,
+                        columnSpacing: 24,
+                        headingTextStyle: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        dataTextStyle: TextStyle(
+                          fontSize: 14,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        columns: [
+                          for (final label in [
+                            'Subscriber',
+                            if (!onlineOnly) 'Profile',
+                            if (onlineOnly) ...[
+                              'IP address',
+                              'Device type',
+                              'Ethernet speed',
+                              'Signal',
+                              'SSID',
+                            ],
+                            'Expiration',
+                            'AirLink manager',
+                          ])
+                            DataColumn(label: AppText(label)),
+                        ],
+                        rows: rows
+                            .map(
+                              (row) => DataRow(
+                                cells: [
+                                  DataCell(
+                                    SizedBox(
+                                      width: 190,
+                                      child: subscriberMenu(
+                                        Map<String, dynamic>.from(row),
+                                      ),
+                                    ),
+                                  ),
+                                  if (!onlineOnly)
+                                    DataCell(Text(text(row['profile']))),
+                                  if (onlineOnly) ...[
+                                    DataCell(
+                                      SelectableText(text(row['ip_address'])),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        row['vendor_label']?.toString() ??
+                                            tr('Unknown / Generic'),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      telemetryCell(row, ethernet: true),
+                                    ),
+                                    DataCell(
+                                      telemetryCell(row, ethernet: false),
+                                    ),
+                                    DataCell(
+                                      telemetryCell(
+                                        row,
+                                        ethernet: false,
+                                        ssid: true,
+                                      ),
+                                    ),
+                                  ],
+                                  DataCell(Text(text(row['expiration']))),
+                                  DataCell(Text(text(row['manager']))),
+                                ],
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+            ),
+          if (onlineOnly) ...[
+            const SizedBox(height: 16),
+            const Sas4InfoStrip(
+              text:
+                  'Missing device readings are marked unavailable. Last reported values remain visible while refreshing.',
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  textStyle: const TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 14,
+                  ),
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: busy || page <= 1
+                    ? null
+                    : () => fetch(page: page - 1),
+                icon: const Icon(Icons.chevron_left, size: 16),
+                label: const AppText('Previous'),
+              ),
+              Text(
+                'Page $page of $lastPage',
+                style: const TextStyle(fontSize: 14),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  textStyle: const TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 14,
+                  ),
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: busy || page >= lastPage
+                    ? null
+                    : () => fetch(page: page + 1),
+                icon: const Icon(Icons.chevron_right, size: 16),
+                label: const AppText('Next'),
+              ),
+              Text(
+                result!['fetched_at'] == null
+                    ? (onlineOnly
+                          ? 'Waiting for the first background collection'
+                          : 'Collection time unavailable')
+                    : 'Fetched ${DateTime.tryParse(result!['fetched_at'])?.toLocal().toString().split('.').first ?? result!['fetched_at']}',
+                style: TextStyle(fontSize: 12, color: Sas4Style.muted),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+    if (viewingDashboard) return content;
     return Sas4Page(
       subtitle: viewingDashboard
           ? 'Your subscribers and service access at a glance.'
@@ -479,9 +868,6 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           : onlineOnly
           ? Icons.wifi
           : Icons.people_outline,
-      summary: !viewingDashboard && result != null
-          ? '${result!['total']} ${tr('records')}'
-          : null,
       actions: [
         IconButton(
           tooltip: tr(viewingDashboard ? 'Refresh' : 'Refresh users'),
@@ -489,351 +875,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           icon: const Icon(Icons.refresh),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const AppText(
-            'Your AirLink account • Automatic background updates',
-            style: TextStyle(fontSize: 12, color: Sas4Style.muted),
-          ),
-          const SizedBox(height: 12),
-          if (!busy && !configured)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: AppText(
-                'Open AirLink connection below Settings in the sidebar to set up your connection.',
-              ),
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          if (busy)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: LinearProgressIndicator(),
-            ),
-          if (viewingDashboard) ...[
-            const SizedBox(height: 20),
-            if (dashboard?['collection_status'] == 'warming')
-              const Text('Waiting for the first background dashboard reading…'),
-            if (dashboard?['collection_status'] == 'unavailable')
-              const Text(
-                'AirLink dashboard is temporarily unavailable. Automatic retry is active.',
-              ),
-            if (dashboard?['collection_status'] == 'stale')
-              const Text(
-                'AirLink is temporarily unavailable. Showing the last collected dashboard.',
-              ),
-            dashboardCards(),
-            for (final warning in (dashboard?['warnings'] as List? ?? []))
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  '$warning',
-                  style: TextStyle(color: const Color(0xff995000)),
-                ),
-              ),
-            if (dashboard?['fetched_at'] != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  'Fetched ${DateTime.tryParse(dashboard!['fetched_at'])?.toLocal().toString().split('.').first ?? 'now'}',
-                  style: TextStyle(fontSize: 12, color: Sas4Style.muted),
-                ),
-              ),
-          ],
-          if (configured && !viewingDashboard) ...[
-            const SizedBox(height: 12),
-            Sas4Toolbar(
-              actions: [
-                if (!onlineOnly)
-                  OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            viewingUser = true;
-                            try {
-                              await showDialog<void>(
-                                context: context,
-                                barrierDismissible: false,
-                                builder: (_) =>
-                                    Sas4ExportDialog(api: widget.api),
-                              );
-                            } finally {
-                              viewingUser = false;
-                            }
-                          },
-                    icon: const Icon(Icons.download, size: 16),
-                    label: const AppText('Export all users to Excel'),
-                  ),
-              ],
-              filters: [
-                SizedBox(
-                  width: 240,
-                  child: TextField(
-                    controller: search,
-                    style: const TextStyle(fontSize: 14),
-                    enabled: !busy,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                      prefixIconConstraints: BoxConstraints(
-                        minWidth: 34,
-                        minHeight: 34,
-                      ),
-                      prefixIcon: Icon(Icons.search, size: 18),
-                      hintText: tr('Search users'),
-                    ),
-                    onSubmitted: (_) => fetch(newSearch: true),
-                  ),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    textStyle: const TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 14,
-                    ),
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: busy ? null : () => fetch(newSearch: true),
-                  child: const AppText('Search'),
-                ),
-                if (onlineOnly)
-                  SizedBox(
-                    width: 150,
-                    child: DropdownButtonFormField<int>(
-                      key: const ValueKey('online-users-page-size'),
-                      initialValue: usersPerPage,
-                      decoration: const InputDecoration(
-                        labelText: 'Users per page',
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final count in [10, 25, 50, 100])
-                          DropdownMenuItem(value: count, child: Text('$count')),
-                      ],
-                      onChanged: busy
-                          ? null
-                          : (count) {
-                              if (count == null || count == usersPerPage) {
-                                return;
-                              }
-                              setState(() => usersPerPage = count);
-                              fetch();
-                            },
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (result != null && !viewingDashboard) ...[
-            const SizedBox(height: 12),
-            const Sas4StatusLegend(),
-            const SizedBox(height: 12),
-            if (onlineOnly && collectionStatus == 'stale')
-              const AppText(
-                'Background refresh is delayed. Showing the last collected sessions.',
-              ),
-            if (waitingForSnapshot)
-              AppText(
-                collectionStatus == 'warming'
-                    ? 'Collecting online sessions in the background. This page will update automatically.'
-                    : 'Online sessions are temporarily unavailable. Background collection will retry automatically.',
-              ),
-            if (!waitingForSnapshot)
-              Text(
-                '${result!['total']} ${onlineOnly ? 'online users' : 'users'}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
-              ),
-            if (waitingForSnapshot)
-              const SizedBox.shrink()
-            else if (rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: AppText('No users match this search.'),
-              )
-            else
-              Sas4Table(
-                child: DataTable(
-                  showCheckboxColumn: false,
-                  headingRowHeight: 42,
-                  dataRowMinHeight: 64,
-                  dataRowMaxHeight: 64,
-                  horizontalMargin: 10,
-                  columnSpacing: 24,
-                  headingTextStyle: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  dataTextStyle: TextStyle(
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  columns: [
-                    for (final label in [
-                      'Subscriber',
-                      if (!onlineOnly) 'Profile',
-                      if (onlineOnly) ...[
-                        'IP address',
-                        'Device type',
-                        'Ethernet speed',
-                        'Signal',
-                        'SSID',
-                      ],
-                      'Expiration',
-                      'AirLink manager',
-                      'Status',
-                      if (!onlineOnly) 'Recharge card',
-                    ])
-                      DataColumn(label: AppText(label)),
-                  ],
-                  rows: rows
-                      .map(
-                        (row) => DataRow(
-                          cells: [
-                            DataCell(
-                              SizedBox(
-                                width: 190,
-                                child: Sas4Identity(
-                                  username: text(row['username']),
-                                  name: row['name']?.toString(),
-                                ),
-                              ),
-                              onTap:
-                                  (int.tryParse('${row['id']}') ?? 0) > 0 ||
-                                      (row['username']?.toString().isNotEmpty ??
-                                          false)
-                                  ? () => openUser(row)
-                                  : null,
-                            ),
-                            if (!onlineOnly)
-                              DataCell(Text(text(row['profile']))),
-                            if (onlineOnly) ...[
-                              DataCell(SelectableText(text(row['ip_address']))),
-                              DataCell(
-                                Text(
-                                  row['vendor_label']?.toString() ??
-                                      tr('Unknown / Generic'),
-                                ),
-                              ),
-                              DataCell(telemetryCell(row, ethernet: true)),
-                              DataCell(telemetryCell(row, ethernet: false)),
-                              DataCell(
-                                telemetryCell(row, ethernet: false, ssid: true),
-                              ),
-                            ],
-                            DataCell(Text(text(row['expiration']))),
-                            DataCell(Text(text(row['manager']))),
-                            DataCell(
-                              Sas4StatusBadge(
-                                label: statusLabel(
-                                  row,
-                                ).split(' • ').map(tr).join(' • '),
-                                color: statusColor(statusLabel(row)),
-                              ),
-                            ),
-                            if (!onlineOnly)
-                              DataCell(
-                                OutlinedButton.icon(
-                                  onPressed:
-                                      (int.tryParse('${row['id']}') ?? 0) > 0 &&
-                                          canEditSection(
-                                            widget.api.user ?? {},
-                                            'isp_card',
-                                          )
-                                      ? () => openRecharge(row)
-                                      : null,
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 36),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.credit_card, size: 16),
-                                  label: const AppText('Recharge'),
-                                ),
-                              ),
-                          ],
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            if (onlineOnly) ...[
-              const SizedBox(height: 16),
-              const Sas4InfoStrip(
-                text:
-                    'Missing device readings are marked unavailable. Last reported values remain visible while refreshing.',
-              ),
-            ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    textStyle: const TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 14,
-                    ),
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: busy || page <= 1
-                      ? null
-                      : () => fetch(page: page - 1),
-                  icon: const Icon(Icons.chevron_left, size: 16),
-                  label: const AppText('Previous'),
-                ),
-                Text(
-                  'Page $page of $lastPage',
-                  style: const TextStyle(fontSize: 14),
-                ),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    textStyle: const TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 14,
-                    ),
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: busy || page >= lastPage
-                      ? null
-                      : () => fetch(page: page + 1),
-                  icon: const Icon(Icons.chevron_right, size: 16),
-                  label: const AppText('Next'),
-                ),
-                Text(
-                  result!['fetched_at'] == null
-                      ? (onlineOnly
-                            ? 'Waiting for the first background collection'
-                            : 'Collection time unavailable')
-                      : 'Fetched ${DateTime.tryParse(result!['fetched_at'])?.toLocal().toString().split('.').first ?? result!['fetched_at']}',
-                  style: TextStyle(fontSize: 12, color: Sas4Style.muted),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
+      child: content,
     );
   }
 }

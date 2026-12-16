@@ -312,29 +312,11 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
       panelTitle: 'AirLink Reports',
       overview: result == null
           ? null
-          : Sas4SummaryGrid(
-              children: [
-                Sas4Metric(
-                  label: 'Matching records',
-                  value: '${result!['total']}',
-                  note: 'Current filters',
-                  icon: Icons.receipt_long_outlined,
-                  color: Sas4Style.accent,
-                ),
-                Sas4Metric(
-                  label: 'Displayed records',
-                  value: '${rows.length}',
-                  note: 'On this page',
-                  icon: Icons.table_rows_outlined,
-                  color: const Color(0xff16834a),
-                ),
-                Sas4Metric(
-                  label: 'Page',
-                  value: '$page / $lastPage',
-                  note: 'Current report',
-                  icon: Icons.description_outlined,
-                  color: const Color(0xffb36a05),
-                ),
+          : Sas4SummaryLine(
+              items: [
+                (label: 'Matching records', value: '${result!['total']}'),
+                (label: 'On this page', value: '${rows.length}'),
+                (label: 'Page', value: '$page / $lastPage'),
               ],
             ),
       icon: Icons.receipt_long_outlined,
@@ -630,38 +612,48 @@ class _Sas4ReportsState extends State<Sas4Reports> with LanguageRebuild {
                 child: AppText('No records found for these filters.'),
               ),
             if (rows.isNotEmpty)
-              Sas4Table(
-                child: DataTable(
-                  headingRowHeight: 40,
-                  dataRowMinHeight: 54,
-                  dataRowMaxHeight: 64,
-                  columnSpacing: 24,
-                  columns: columns
-                      .map((c) => DataColumn(label: AppText(c['label'])))
-                      .toList(),
-                  rows: rows
-                      .map(
-                        (row) => DataRow(
-                          cells: columns
+              LayoutBuilder(
+                builder: (context, box) => box.maxWidth < 700
+                    ? Sas4ReportRecords(
+                        columns: columns,
+                        rows: rows,
+                        display: display,
+                      )
+                    : Sas4Table(
+                        child: DataTable(
+                          headingRowHeight: 40,
+                          dataRowMinHeight: 54,
+                          dataRowMaxHeight: 64,
+                          columnSpacing: 24,
+                          columns: columns
                               .map(
-                                (c) => DataCell(
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 250,
-                                    ),
-                                    child: Text(
-                                      display(row[c['key']], c['key']),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
+                                (c) => DataColumn(label: AppText(c['label'])),
+                              )
+                              .toList(),
+                          rows: rows
+                              .map(
+                                (row) => DataRow(
+                                  cells: columns
+                                      .map(
+                                        (c) => DataCell(
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 250,
+                                            ),
+                                            child: Text(
+                                              display(row[c['key']], c['key']),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
                                 ),
                               )
                               .toList(),
                         ),
-                      )
-                      .toList(),
-                ),
+                      ),
               ),
             Row(
               children: [

@@ -84,7 +84,7 @@ def test_logged_out_server_collects_sessions_usernames_and_device_readings(clien
     from sqlalchemy import select
     from airlink import customer_probes, registration_usernames
     from airlink.db import SessionLocal
-    from airlink.models import LoginSession, User
+    from airlink.models import LoginSession, User, SAS4SessionTelemetry
     from conftest import PASSWORD
     service, _, snapshots = setup_collector(client, owner, monkeypatch)
     snapshots.pool = None
@@ -96,7 +96,8 @@ def test_logged_out_server_collects_sessions_usernames_and_device_readings(clien
     calls = []
     def fetch(*args, **kwargs):
         calls.append(True)
-        return response([{'username': 'subscriber', 'session_id': 17, 'ip_address': '192.168.1.1',
+        return response([{'username': 'subscriber', 'session_id': 17, 'accounting_id': '17',
+                          'started_at': '2026-12-16 10:00:00', 'ip_address': '192.168.1.1',
                           'mac_address': 'AA:BB:CC:DD:EE:01'}])
     async def probe(*args):
         return {'telemetry_status': 'available', 'signal_dbm': -60, 'ssid': 'North',
@@ -111,12 +112,16 @@ def test_logged_out_server_collects_sessions_usernames_and_device_readings(clien
     try:
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
-            with probes.lock:
-                if probes.cache:
+            with SessionLocal() as db:
+                if db.scalar(select(SAS4SessionTelemetry)):
                     break
             time.sleep(.01)
         with probes.lock:
             assert probes.cache
+        with SessionLocal() as db:
+            saved = db.scalar(select(SAS4SessionTelemetry))
+            assert saved and saved.readings['signal_dbm'] == -60
+            assert saved.readings['ssid'] == 'North'
         assert calls == [True]
         with SessionLocal() as db:
             account = db.scalar(select(User).where(User.role == 'owner'))

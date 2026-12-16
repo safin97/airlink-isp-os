@@ -13,6 +13,7 @@ const operationalSections = <String, String>{
   'reports': 'Reports',
 };
 const administrativeSections = <String, String>{
+  'isp_user_export': 'Export all users to Excel',
   'fib_recharge': 'FIB Bank recharge',
   'managers': 'Managers',
   'inventory_admin': 'Inventory administration',
@@ -94,6 +95,10 @@ bool hasSection(Map<String, dynamic> user, String key) {
       ? operationalSections.containsKey(key)
       : sections.contains(key);
 }
+
+bool canExportIspUsers(Map<String, dynamic> user) =>
+    user['role'] == 'owner' ||
+    (hasSection(user, 'isp_card') && hasSection(user, 'isp_user_export'));
 
 bool canEditSection(Map<String, dynamic> user, String key) {
   if (user['role'] == 'owner') return true;
@@ -321,6 +326,7 @@ class _SectionAccessDialogState extends State<SectionAccessDialog> {
 
 // Mirror the server's administrative route registry for immediate UI feedback.
 const featureRoutes = <String, String>{
+  '/integrations/sas4/client-exports': 'isp_user_export',
   '/integrations/ttlock': 'ttlock',
   '/card-system': 'card_system',
   '/vpn': 'vpn',
@@ -397,6 +403,7 @@ bool canFeatureRequest(
   if (user['role'] == 'owner') return true;
   final feature = featureForRequest(path);
   if (feature == null) return true;
+  if (feature == 'isp_user_export') return canExportIspUsers(user);
   return switch (featureRequestAction(method, Uri.parse(path).path, body)) {
     'view' => hasSection(user, feature),
     'delete' => canDeleteSection(user, feature),

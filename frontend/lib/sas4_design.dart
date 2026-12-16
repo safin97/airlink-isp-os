@@ -3,7 +3,7 @@ import 'app_language.dart';
 
 /// AirLink ISP workspace design, shared by its pages and dialogs.
 abstract final class Sas4Style {
-  static const canvas = Color(0xfff3f6fc);
+  static const canvas = Color(0xfff5f7fb);
   static const header = Color(0xff0b1b35);
   static const accent = Color(0xff0866ff);
   static const border = Color(0xffdce3ef);
@@ -213,8 +213,8 @@ class Sas4Page extends StatelessWidget {
           ...actions,
         ],
       ),
-      const SizedBox(height: 22),
-      if (overview != null) ...[overview!, const SizedBox(height: 20)],
+      const SizedBox(height: 18),
+      if (overview != null) ...[overview!, const SizedBox(height: 16)],
       Sas4Panel(
         title: panelTitle ?? title,
         icon: icon,
@@ -231,7 +231,7 @@ class Sas4SummaryGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final columns = box.maxWidth >= 300 && box.maxWidth < 540
+      final columns = box.maxWidth >= 260 && box.maxWidth < 540
           ? 2.clamp(1, children.length)
           : (box.maxWidth / 245).floor().clamp(1, children.length);
       return Wrap(
@@ -246,6 +246,100 @@ class Sas4SummaryGrid extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+/// Compact context that keeps search and results near the top of the page.
+class Sas4SummaryLine extends StatelessWidget {
+  const Sas4SummaryLine({super.key, required this.items});
+  final List<({String label, String value})> items;
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 10,
+    runSpacing: 8,
+    children: [
+      for (final item in items)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: Sas4Style.border),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '${item.value}  ',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Sas4Style.ink,
+                  ),
+                ),
+                TextSpan(
+                  text: tr(item.label),
+                  style: const TextStyle(color: Sas4Style.muted),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Stacked report fields on phones; the full comparison table stays on desktop.
+class Sas4ReportRecords extends StatelessWidget {
+  const Sas4ReportRecords({
+    super.key,
+    required this.columns,
+    required this.rows,
+    required this.display,
+  });
+  final List<dynamic> columns, rows;
+  final String Function(dynamic, String) display;
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey('report-record-cards'),
+    children: [
+      for (final row in rows)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Sas4Style.canvas,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Sas4Style.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final column in columns)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppText(
+                        '${column['label']}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Sas4Style.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      SelectableText(
+                        display(row[column['key']], '${column['key']}'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+    ],
   );
 }
 
@@ -283,9 +377,19 @@ class Sas4StatusBadge extends StatelessWidget {
 }
 
 class Sas4Identity extends StatelessWidget {
-  const Sas4Identity({super.key, required this.username, this.name});
+  const Sas4Identity({
+    super.key,
+    required this.username,
+    this.name,
+    this.statusColor,
+    this.statusLabel,
+    this.showInitials = true,
+  });
   final String username;
   final String? name;
+  final Color? statusColor;
+  final String? statusLabel;
+  final bool showInitials;
   @override
   Widget build(BuildContext context) {
     final display = name == null || name!.trim().isEmpty || name == '—'
@@ -304,16 +408,23 @@ class Sas4Identity extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: const Color(0xffe8f0ff),
-          child: Text(
-            initials,
-            style: const TextStyle(
-              color: Sas4Style.accent,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+        Tooltip(
+          message: statusLabel ?? display,
+          child: CircleAvatar(
+            radius: 18,
+            backgroundColor: statusColor ?? const Color(0xffe8f0ff),
+            child: showInitials
+                ? Text(
+                    initials,
+                    style: TextStyle(
+                      color: statusColor == null
+                          ? Sas4Style.accent
+                          : Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : null,
           ),
         ),
         const SizedBox(width: 10),
@@ -704,11 +815,13 @@ class Sas4Metric extends StatelessWidget {
                   ),
                 ],
               ),
-            const SizedBox(height: 12),
-            AppText(
-              note,
-              style: const TextStyle(color: Sas4Style.muted, fontSize: 11),
-            ),
+            if (note.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              AppText(
+                note,
+                style: const TextStyle(color: Sas4Style.muted, fontSize: 11),
+              ),
+            ],
           ],
         ),
       );

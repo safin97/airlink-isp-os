@@ -100,7 +100,9 @@ Api fixture() => Api(
               'id': i + 1,
               'username': 'subscriber-${i + 1}',
               'name': 'Demo subscriber ${i + 1}',
-              'status': i == 3
+              'status': i == 2
+                  ? 'expired • online'
+                  : i == 3
                   ? 'expired'
                   : i == 4
                   ? 'disabled'
@@ -241,13 +243,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: find.byType(Sas4Page),
-            matching: find.text('Dashboard'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.byType(Sas4Tabs), findsNothing);
+        expect(find.byType(Sas4Metric), findsNWidgets(7));
         expect(tester.takeException(), isNull);
         if (const bool.fromEnvironment('SAS4_CAPTURE') &&
             direction == TextDirection.ltr) {
@@ -267,6 +264,34 @@ void main() {
             image.dispose();
           });
         }
+        Future<void> openIspSection(String label) async {
+          if (width < 1050) {
+            await tester.tap(find.byIcon(Icons.menu));
+            await tester.pumpAndSettle();
+          }
+          final item = find.widgetWithText(ListTile, label);
+          await tester.ensureVisible(item);
+          await tester.tap(item);
+          await tester.pumpAndSettle();
+        }
+
+        for (final destination in [
+          ('Users', 'Users list'),
+          ('Online users', 'Online users'),
+          ('Reports', 'Reports'),
+        ]) {
+          await openIspSection(destination.$1);
+          expect(
+            find.descendant(
+              of: find.byType(Sas4Page),
+              matching: find.text(destination.$2),
+            ),
+            findsOneWidget,
+          );
+          expect(find.byType(Sas4Tabs), findsNothing);
+          await openIspSection('Dashboard');
+          expect(find.byType(Sas4Metric), findsNWidgets(7));
+        }
         if (width < 1050) {
           await tester.tap(find.byIcon(Icons.menu));
           await tester.pumpAndSettle();
@@ -280,13 +305,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(
-          find.descendant(
-            of: find.byType(Sas4Tabs),
-            matching: find.text('Online users'),
-          ),
-        );
-        await tester.pumpAndSettle();
+        await openIspSection('Online users');
         expect(
           find.descendant(
             of: find.byType(Sas4Page),
@@ -358,8 +377,41 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byType(Sas4Panel), findsWidgets);
-        if (screen == 'users' ||
+        if (screen == 'dashboard') {
+          expect(find.byType(Sas4Panel), findsNothing);
+          expect(find.byType(Sas4Metric), findsNWidgets(7));
+          expect(find.text('Account overview'), findsNothing);
+          expect(find.text('From AirLink'), findsNothing);
+          expect(find.text('Your AirLink account'), findsNothing);
+        } else {
+          expect(find.byType(Sas4Panel), findsWidgets);
+        }
+        if (screen == 'users' || screen == 'online') {
+          expect(find.text('Status'), findsNothing);
+          expect(find.text('Sessions'), findsNothing);
+          final avatars = tester
+              .widgetList<CircleAvatar>(find.byType(CircleAvatar))
+              .toList();
+          expect(avatars.take(4).map((avatar) => avatar.backgroundColor), [
+            const Color(0xff168ac0),
+            const Color(0xff27934a),
+            const Color(0xffd97706),
+            const Color(0xffd33d43),
+          ]);
+          expect(avatars.every((avatar) => avatar.child == null), isTrue);
+          expect(find.byTooltip('active • online'), findsWidgets);
+          expect(find.byTooltip('expired • offline'), findsOneWidget);
+        }
+        if (width == 360 && (screen == 'users' || screen == 'online')) {
+          expect(find.byKey(const ValueKey('subscriber-list')), findsOneWidget);
+          expect(find.byType(DataTable), findsNothing);
+        } else if (width == 360 && screen == 'reports') {
+          expect(
+            find.byKey(const ValueKey('report-record-cards')),
+            findsOneWidget,
+          );
+          expect(find.byType(DataTable), findsNothing);
+        } else if (screen == 'users' ||
             screen == 'online' ||
             screen == 'cards' ||
             screen == 'reports') {

@@ -133,3 +133,23 @@ small scalar calculations and browser layout. CUDA does not transparently execut
 ordinary Python, Linux services or PostgreSQL SQL. There is no packet capture/DPI
 pipeline to accelerate in the existing application. Older raw histories remain
 available through the existing database endpoints outside the resident 24h window.
+
+## Owner resource controls
+
+**Settings → Performance** exposes the analytics resource limits to the owner:
+
+| Control | Range and behavior |
+| --- | --- |
+| Analytics processor | Auto, CPU, or NVIDIA CUDA. CUDA selection requires detected NVIDIA telemetry and the installed AirLink CUDA runtime; the worker still falls back to CPU if CUDA initialization or execution fails. |
+| GPU memory limit | 64–4096 MiB for the analytics allocation pool. The existing engine lowers this to at most one third of total VRAM and leaves 512 MiB of currently free VRAM in reserve. CUDA context, libraries and graphics allocations are outside this pool limit. |
+| CPU limit | 25% through 100% × logical CPU count. 100% permits one CPU's worth of processing time; this is a ceiling, not a utilization target. |
+| RAM limit | 512 MiB through 75% of host RAM, capped at 65536 MiB. This is a hard service memory ceiling; a workload exceeding it may be terminated and restarted by systemd. |
+| Analytics refresh interval | 5–60 seconds of waiting between completed analytics cycles. Database ingestion and computation add to the total refresh time. Device polling has its own schedule. |
+
+The controls apply only to `airlink-analytics.service`. The API, monitoring worker, database, OS and browser have separate resource use. Auto retains the existing measured CPU/CUDA choice. The page shows the current effective GPU limit when the worker has published CUDA status. Missing driver/runtime support disables GPU selection; the macOS preview displays the controls and host capacity but cannot enforce Linux service limits.
+
+Saving writes only `/etc/airlink/performance.env` and the fixed drop-in `/etc/systemd/system/airlink-analytics.service.d/90-airlink-performance.conf`. The new environment file takes precedence over `analytics.env` for the three settings managed by this page; unrelated configuration remains intact. The controller uses the existing maintenance lock, rejects values outside hardware bounds, reloads systemd, restarts only analytics, and verifies the new process environment, CPU quota and RAM ceiling. Failed application restores the previous files and attempts service recovery. Recovery failures are reported without claiming success. Repeating an identical save on a verified running service does not restart it again.
+
+GET and PUT `/api/system/performance` are owner-only, and successful changes are audited. Roll out the updated API, frontend and console controller together; restart the API and controller to load the new routes and action handler. Opening the page does not change limits or restart a service. Tests cover the controller through simulated systemd calls; enforcement on a physical Linux/CUDA host requires deployment and a hardware check.
+
+Resource semantics: [systemd CPUQuota and MemoryMax](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control), [systemd EnvironmentFile](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html).

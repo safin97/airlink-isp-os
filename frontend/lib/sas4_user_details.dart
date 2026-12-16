@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'sas4_recharge.dart';
+import 'sas4_sessions.dart';
 import 'customer_telegram.dart';
 import 'twilio_whatsapp.dart';
 import 'section_access.dart';
@@ -12,7 +13,13 @@ import 'section_access.dart';
 class Sas4UserDetails extends StatefulWidget {
   final Api api;
   final int userId;
-  const Sas4UserDetails({super.key, required this.api, required this.userId});
+  final bool showSessions;
+  const Sas4UserDetails({
+    super.key,
+    required this.api,
+    required this.userId,
+    this.showSessions = false,
+  });
   @override
   State<Sas4UserDetails> createState() => _Sas4UserDetailsState();
 }
@@ -31,12 +38,14 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
   bool changed = false;
   bool saved = false;
   bool fetching = false;
+  bool sessionsExpanded = false;
   int requestVersion = 0;
   Timer? refreshTimer;
 
   @override
   void initState() {
     super.initState();
+    sessionsExpanded = widget.showSessions;
     load();
     refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!loading &&
@@ -337,6 +346,66 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
     );
   }
 
+  Widget accountAndSessions() {
+    final account = Sas4Panel(
+      title: 'Subscriber account',
+      icon: Icons.person_outline,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Sas4Identity(
+            username: '${details!['username'] ?? ''}',
+            name: [
+              controllers['firstname']?.text ?? '',
+              controllers['lastname']?.text ?? '',
+            ].where((part) => part.isNotEmpty).join(' '),
+          ),
+          const SizedBox(height: 16),
+          rechargeSquare(),
+        ],
+      ),
+    );
+    final sessions = Card(
+      margin: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: const ValueKey('user-sessions'),
+        initiallyExpanded: widget.showSessions,
+        leading: const Icon(Icons.history),
+        title: const AppText('Sessions'),
+        subtitle: const AppText('SAS4 RADIUS connection history'),
+        childrenPadding: const EdgeInsets.all(16),
+        onExpansionChanged: (expanded) =>
+            setState(() => sessionsExpanded = expanded),
+        children: [
+          if (sessionsExpanded)
+            if (details!['can_view_sessions'] == false)
+              const AppText(
+                'Your SAS4 account needs Users — Show Sessions permission.',
+              )
+            else
+              Sas4Sessions(api: widget.api, userId: widget.userId),
+        ],
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final sideBySide = box.maxWidth >= 900;
+        final accountWidth = sideBySide ? box.maxWidth * 0.34 : box.maxWidth;
+        final sessionsWidth = sideBySide
+            ? box.maxWidth - accountWidth - 20
+            : box.maxWidth;
+        return Wrap(
+          spacing: 20,
+          runSpacing: 20,
+          children: [
+            SizedBox(width: accountWidth, child: account),
+            SizedBox(width: sessionsWidth, child: sessions),
+          ],
+        );
+      },
+    );
+  }
+
   Widget detailWorkspace() {
     const personalKeys = {
       'username',
@@ -414,22 +483,6 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
           fieldsPanel('Subscription', Icons.layers_outlined, subscription),
           const SizedBox(height: 20),
         ],
-        Sas4Panel(
-          title: 'Recharge service',
-          icon: Icons.credit_card,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const AppText(
-                'Choose a recharge method and review the amount before confirming.',
-                style: TextStyle(color: Sas4Style.muted, fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              rechargeSquare(),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
         Sas4Panel(
           title: 'Customer contact',
           icon: Icons.chat_outlined,
@@ -559,20 +612,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
                       ),
                     ),
                   if (details != null) ...[
-                    Sas4Panel(
-                      title: 'Subscriber account',
-                      icon: Icons.person_outline,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Sas4Identity(
-                          username: '${details!['username'] ?? ''}',
-                          name: [
-                            controllers['firstname']?.text ?? '',
-                            controllers['lastname']?.text ?? '',
-                          ].where((part) => part.isNotEmpty).join(' '),
-                        ),
-                      ),
-                    ),
+                    accountAndSessions(),
                     const SizedBox(height: 20),
                     detailWorkspace(),
                     const SizedBox(height: 20),

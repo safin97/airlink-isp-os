@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
 import 'package:airlink_isp_os/sas4_export.dart';
 import 'package:airlink_isp_os/sas4_clients.dart';
+import 'package:airlink_isp_os/section_access.dart';
 
 void main() {
   Future<void> mount(WidgetTester tester, Widget widget) async {
@@ -50,6 +51,77 @@ void main() {
       Sas4Clients(api: api, showDashboard: false, showOnline: true),
     );
     expect(find.text('Export all users to Excel'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('export is owner-only unless the role explicitly grants it', (
+    tester,
+  ) async {
+    final api = Api(
+      client: MockClient(
+        (request) async => json(
+          request.url.path == '/api/integrations/sas4'
+              ? {'configured': true}
+              : {'clients': [], 'total': 0, 'page': 1, 'last_page': 1},
+        ),
+      ),
+    );
+    final cases = <(Map<String, dynamic>, bool)>[
+      ({'role': 'owner'}, true),
+      ({'role': 'manager'}, false),
+      (
+        {
+          'role': 'manager',
+          'sections': ['isp_card'],
+          'editable_sections': ['isp_card'],
+        },
+        false,
+      ),
+      (
+        {
+          'role': 'manager',
+          'sections': ['isp_card', 'isp_user_export'],
+          'editable_sections': [],
+        },
+        true,
+      ),
+      (
+        {
+          'role': 'manager',
+          'sections': ['isp_user_export'],
+        },
+        false,
+      ),
+      ({'role': 'viewer'}, false),
+    ];
+    for (var i = 0; i < cases.length; i++) {
+      final (account, allowed) = cases[i];
+      api.user = account;
+      await mount(
+        tester,
+        Sas4Clients(key: ValueKey(i), api: api, showDashboard: false),
+      );
+      expect(
+        find.text('Export all users to Excel'),
+        allowed ? findsOneWidget : findsNothing,
+      );
+      for (final request in [
+        ('POST', ''),
+        ('GET', '/job'),
+        ('GET', '/job/file'),
+        ('POST', '/job/cancel'),
+      ]) {
+        expect(
+          canFeatureRequest(
+            account,
+            '/integrations/sas4/client-exports${request.$2}',
+            request.$1,
+            {},
+          ),
+          allowed,
+        );
+      }
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

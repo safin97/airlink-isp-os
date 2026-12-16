@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .db import get_db
 from .models import SAS4UserConnection, CustomerProbeSettings, now, audit
 from .security import cipher, current_user
+from .schemas import AirLinkConnectionInput as ConnectionInput
 from .customer_probes import configuration as probe_configuration, service as customer_probe_service
 
 router = APIRouter(prefix='/api/integrations/sas4', tags=['AirLink'])
@@ -28,20 +29,6 @@ DEFAULT_SERVER = 'http://airlinkcom.online'
 API_PATH = '/admin/api/index.php/api/'
 # Public AirLink wire-protocol constant, not an account credential.
 WIRE_PASSPHRASE = b'abcdefghijuklmno0123456789012345'
-
-
-class ConnectionInput(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    username: str = Field(min_length=1, max_length=128)
-    password: Optional[str] = Field(default=None, max_length=1024)
-
-    @field_validator('username')
-    @classmethod
-    def valid_username(cls, value):
-        value = value.strip()
-        if not value:
-            raise ValueError('AirLink username is required')
-        return value
 
 
 def wire_payload(data):
@@ -161,12 +148,13 @@ def sas4_session(connection, password, transport=None):
 
 
 def online_record(row):
+    from .sas4_sessions import accounting_fields
     if not isinstance(row, dict) or not isinstance(row.get('username'), str):
         raise SAS4Error('AirLink returned an invalid online-user record.')
     details = row.get('user_details')
     details = details if isinstance(details, dict) else {}
     nas = row.get('nas_details')
-    return {'id': details.get('id'), 'session_id': row.get('radacctid'),
+    return {**accounting_fields(row, online=True), 'id': details.get('id'), 'session_id': row.get('radacctid'),
             'username': row['username'],
             'name': ' '.join(str(details.get(k) or '') for k in ('firstname', 'lastname')).strip(),
             'profile': row.get('user_profile_name'),
@@ -308,18 +296,24 @@ def get_connection(user=Depends(sas4_access), db=Depends(get_db)):
     return connection_status(db.get(SAS4UserConnection, user.id))
 
 
-@router.put('')
-def save_connection(data: ConnectionInput, user=Depends(sas4_access), db=Depends(get_db)):
-    connection = db.get(SAS4UserConnection, user.id)
+def configure_connection(db, user_id, data):
+    """Stage encrypted credentials in the caller's transaction."""
+    connection = db.get(SAS4UserConnection, user_id)
     if not data.password and (not connection or connection.username != data.username):
         raise HTTPException(422, 'Enter the AirLink password when adding a connection or changing its username')
     if connection is None:
-        connection = SAS4UserConnection(user_id=user.id)
+        connection = SAS4UserConnection(user_id=user_id)
         db.add(connection)
     connection.username = data.username
     if data.password:
         connection.encrypted_password = cipher().encrypt(data.password.encode()).decode()
     connection.updated_at = now()
+    return connection
+
+
+@router.put('')
+def save_connection(data: ConnectionInput, user=Depends(sas4_access), db=Depends(get_db)):
+    connection = configure_connection(db, user.id, data)
     audit(db, user, 'sas4.configure', 'sas4')
     db.commit()
     return connection_status(connection)
@@ -562,6 +556,7 @@ def user_information(client, headers, user_id, permissions):
         fields.append(field)
     return {'id': record['id'], 'username': record.get('username'), 'fields': fields,
             'can_recharge': can_recharge(permissions),
+            'can_view_sessions': 'prm_users_sessions_index' in permissions or 'prm_managers_sysadmin' in permissions,
             'status': client_record(record)['status'], 'last_online': record.get('last_online')}
 
 

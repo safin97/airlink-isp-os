@@ -189,10 +189,12 @@ def ready_job(monkeypatch, key, include=True):
 
 
 def test_endpoints_scope_permissions_credentials_and_no_secret_status(client, owner, monkeypatch):
-    _, manager = user(client, owner, 'manager', 'export-manager')
+    mid, manager = user(client, owner, 'manager', 'export-manager')
     _, viewer = user(client, owner, 'viewer', 'export-viewer')
     for headers in (owner, manager):
         assert client.put('/api/integrations/sas4', headers=headers, json=SETTINGS).status_code == 200
+    assert client.put(f'/api/users/{mid}/sections', headers=owner, json={
+        'sections': ['isp_card', 'isp_user_export'], 'editable_sections': ['isp_card']}).status_code == 200
     captured = []
     def start(key, connection, password, include):
         assert password == SETTINGS['password']
@@ -252,18 +254,18 @@ def test_source_denial_still_stops_export(monkeypatch, blocked_path):
     assert ('GET', 'auth') not in calls
 
 
-def test_read_only_isp_grant_can_export_and_cancel_but_revocation_blocks(client, owner, monkeypatch):
+def test_explicit_export_grant_can_export_and_cancel_but_revocation_blocks(client, owner, monkeypatch):
     mid, manager = user(client, owner, 'manager', 'read-only-export')
     client.put('/api/integrations/sas4', headers=manager, json=SETTINGS)
     assert client.put(f'/api/users/{mid}/sections', headers=owner, json={
-        'sections': ['isp_card'], 'editable_sections': [], 'deletable_sections': []}).status_code == 200
+        'sections': ['isp_card', 'isp_user_export'], 'editable_sections': [], 'deletable_sections': []}).status_code == 200
     monkeypatch.setattr(exports.service, 'start', lambda key, connection, password, include: ready_job(monkeypatch, key))
     path = '/api/integrations/sas4/client-exports'
     assert client.post(path, headers=manager, json={}).status_code == 202
     assert client.post(path + '/test-export/cancel', headers=manager).status_code == 204
     assert client.get(path + '/test-export', headers=manager).status_code == 404
     client.post(path, headers=manager, json={})
-    client.put(f'/api/users/{mid}/sections', headers=owner, json={'sections': []})
+    client.put(f'/api/users/{mid}/sections', headers=owner, json={'sections': ['isp_card']})
     for suffix in ('/test-export', '/test-export/file'):
         assert client.get(path + suffix, headers=manager).status_code == 403
     assert client.post(path, headers=manager, json={}).status_code == 403
@@ -302,3 +304,41 @@ def test_excel_escape_notation_is_literal_and_expired_jobs_are_unavailable():
     with pytest.raises(exports.HTTPException) as exc:
         jobs.get('expired', ('user', 'credential'))
     assert exc.value.status_code == 404
+
+
+def test_export_requires_explicit_access_role_and_rechecks_revocation(client, owner, monkeypatch):
+    mid, manager = user(client, owner, 'manager', 'export-role-staff')
+    assert client.put('/api/integrations/sas4', headers=manager, json=SETTINGS).status_code == 200
+    path = '/api/integrations/sas4/client-exports'
+    calls = []
+    def start(key, connection, password, include):
+        calls.append(key)
+        return ready_job(monkeypatch, key, include)
+    monkeypatch.setattr(exports.service, 'start', start)
+    # Existing managers and ordinary ISP Card roles get no implicit export grant.
+    assert client.post(path, headers=manager, json={}).status_code == 403
+    assert not calls
+    role = {'name': 'Export staff', 'sections': ['isp_card'],
+            'editable_sections': [], 'deletable_sections': []}
+    created = client.post('/api/access-roles', headers=owner, json=role)
+    assert created.status_code == 201, created.text
+    rid = created.json()['id']
+    assert client.put('/api/users/' + mid, headers=owner,
+        json={'username': 'export-role-staff', 'access_role_id': rid}).status_code == 200
+    assert client.post(path, headers=manager, json={}).status_code == 403
+    role['sections'].append('isp_user_export')
+    assert client.put('/api/access-roles/' + rid, headers=owner, json=role).status_code == 200
+    me = client.get('/api/auth/me', headers=manager).json()
+    assert 'isp_user_export' in me['sections'] and me['editable_sections'] == []
+    assert client.post(path, headers=manager, json={}).status_code == 202
+    assert client.get(path + '/test-export/file', headers=manager).status_code == 200
+    role['sections'].remove('isp_user_export')
+    assert client.put('/api/access-roles/' + rid, headers=owner, json=role).status_code == 200
+    for method, suffix in [('POST', ''), ('GET', '/test-export'),
+                           ('GET', '/test-export/file'), ('POST', '/test-export/cancel')]:
+        assert client.request(method, path + suffix, headers=manager, **({'json': {}} if method == 'POST' else {})).status_code == 403
+    # Export capability alone never grants access to subscriber data.
+    role['sections'] = ['isp_user_export']
+    assert client.put('/api/access-roles/' + rid, headers=owner, json=role).status_code == 200
+    assert client.post(path, headers=manager, json={}).status_code == 403
+    assert len(calls) == 1

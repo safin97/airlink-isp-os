@@ -386,6 +386,7 @@ class Device(Base):
     status = Column(String(16), default="unknown", nullable=False)
     failures = Column(Integer, default=0, nullable=False)
     last_poll = Column(DateTime(timezone=True))
+    last_availability_check = Column(DateTime(timezone=True))
     last_success = Column(DateTime(timezone=True))
     down_since = Column(DateTime(timezone=True))
 
@@ -504,6 +505,15 @@ class SAS4UserConnection(Base):
     username = Column(String(128), nullable=False)
     encrypted_password = Column(Text, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=now, nullable=False)
+
+
+class SAS4SessionTelemetry(Base):
+    __tablename__ = 'sas4_session_telemetry'
+    user_id = Column(String(36), ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    connection_scope = Column(String(64), primary_key=True)
+    session_key = Column(String(64), primary_key=True)
+    readings = Column(JSON, nullable=False)
+    collected_at = Column(DateTime(timezone=True), nullable=False)
 
 
 class CustomerProbeSettings(Base):

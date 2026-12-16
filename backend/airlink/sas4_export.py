@@ -293,6 +293,7 @@ service = ExportJobs()
 
 def access(user, db):
     section_access.require_any(user, ('isp_card',), db)
+    section_access.require_any(user, ('isp_user_export',), db)
     connection, password = sas4.local_user_connection(db, user)
     return connection_key(user, connection), connection, password
 

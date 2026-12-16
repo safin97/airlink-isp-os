@@ -18,12 +18,13 @@ from sqlalchemy import select, func, text, delete, update, or_, case
 from sqlalchemy.exc import IntegrityError
 from redis import Redis
 from redis.exceptions import RedisError
+from .availability import status_fresh
 from . import device_management, device_access, online_device, snmp_visibility, device_login_profiles
 from . import ttlock, ttlock_mobile, ttlock_bridge, towers_device_access, file_restore, download_backups, mega_backups, deye, customer_telegram, telegram_account, recharge_telegram, twilio_whatsapp
 from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
-from . import system_terminal, remote_ssh
+from . import system_terminal, remote_ssh, service_controls, performance_settings, sas4_sessions
 from . import analytics_cache
 from . import sas4_export
 from .models import DeviceTelemetrySnapshot
@@ -108,6 +109,9 @@ app.include_router(client_portal.settings_router)
 app.include_router(access_roles.router)
 app.include_router(system_terminal.router)
 app.include_router(remote_ssh.router)
+app.include_router(service_controls.router)
+app.include_router(performance_settings.router)
+app.include_router(sas4_sessions.router)
 
 
 @app.middleware("http")
@@ -120,6 +124,12 @@ async def headers(request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def safe_device_login_validation(request, exc):
+    if request.url.path == '/api/users' or request.url.path.startswith('/api/users/'):
+        # Account forms can include both login and remote connection passwords.
+        # Preserve field errors without echoing rejected credentials or objects.
+        return JSONResponse(status_code=422, content={'detail': [
+            {key: error[key] for key in ('loc', 'msg', 'type')}
+            for error in exc.errors()]}, headers={'Cache-Control': 'no-store'})
     if request.url.path.startswith(('/api/system/terminal', '/api/system/ssh')):
         return JSONResponse(status_code=422, content={'detail': 'Invalid remote access request'},
                             headers={'Cache-Control': 'no-store'})
@@ -389,9 +399,25 @@ def require_manageable_account(db, actor, target):
         raise HTTPException(403, 'You can manage only other managers within your permissions and inventory scope')
 
 
+def account_public(db, account):
+    result = public(account)
+    if account.role == 'manager':
+        result['airlink_connection'] = sas4.connection_status(db.get(sas4.SAS4UserConnection, account.id))
+    return result
+
+
+def configure_account_connection(db, actor, account, data):
+    if data.airlink_connection is None:
+        return
+    if account.role != 'manager':
+        raise HTTPException(422, 'AirLink connection settings apply to manager accounts')
+    sas4.configure_connection(db, account.id, data.airlink_connection)
+    audit(db, actor, 'sas4.configure_account', account.id)
+
+
 @app.get("/api/users")
 def users(user=Depends(owner), db=Depends(get_db)):
-    return [{**public(x), "can_manage": manageable_account(db, user, x)} for x in db.scalars(select(User).order_by(User.username))
+    return [{**account_public(db, x), "can_manage": manageable_account(db, user, x)} for x in db.scalars(select(User).order_by(User.username))
             if user.role == "owner" or manageable_account(db, user, x)]
 
 
@@ -416,8 +442,9 @@ def add_user(data: UserInput, user=Depends(owner), db=Depends(get_db)):
         section_access.require_any(user, ('snmp_sharing',), db, write=True)
     snmp_visibility.save(db, obj, data.show_snmp_profiles)
     require_manageable_account(db, user, obj)
+    configure_account_connection(db, user, obj, data)
     commit(db, user, "user.create", obj.id)
-    return public(obj)
+    return account_public(db, obj)
 
 
 @app.put("/api/users/{user_id}")
@@ -454,8 +481,9 @@ def edit_account(user_id: str, data: ManagerUpdate, user=Depends(owner), db=Depe
     if changed:
         db.execute(update(LoginSession).where(LoginSession.user_id == obj.id).values(revoked=True))
     require_manageable_account(db, user, obj)
+    configure_account_connection(db, user, obj, data)
     commit(db, user, "user.update", obj.id)
-    return public(obj)
+    return account_public(db, obj)
 
 
 @app.put("/api/users/{user_id}/sections")
@@ -624,12 +652,9 @@ def towers(user=Depends(current_user), db=Depends(get_db)):
     # A technician's tower status must still reflect only their assigned devices.
     statuses = {}
     stamp = now()
-    device_query = devices_query(db, user).with_only_columns(
-        Device.tower_id, Device.enabled, Device.last_poll, Device.poll_interval, Device.status)
-    for tid, enabled, polled, interval, status in db.execute(device_query):
-        online = bool(enabled and polled and status == 'online' and
-                      (stamp - aware(polled)).total_seconds() <= interval * 3 + 30)
-        statuses[tid] = statuses.get(tid, True) and online
+    for device in db.scalars(devices_query(db, user)):
+        online = status_fresh(device, stamp) and device.status == 'online'
+        statuses[device.tower_id] = statuses.get(device.tower_id, True) and online
     configs = tower_api.configurations(db, scope) if section_access.has_capability(user, 'towers_api', db) else {}
     return [{**public(tower), 'place_id': place, 'sector_count': count or 0,
              'status': 'online' if statuses.get(tower.id, False) else 'offline',
@@ -796,8 +821,7 @@ def delete_sector(sector_id: str, user=Depends(current_user), db=Depends(get_db)
 
 
 def device_status_fresh(device):
-    return bool(device.enabled and device.last_poll and
-                (now() - aware(device.last_poll)).total_seconds() <= device.poll_interval * 3 + 30)
+    return status_fresh(device, now())
 
 
 def effective_status(device):
@@ -880,6 +904,7 @@ def edit_device(device_id: str, data: DeviceInput, user=Depends(current_user), d
     device_validate(db, user, data, obj)
     if (obj.ip_address, obj.snmp_profile_id, obj.enabled, obj.tower_id, obj.vendor, obj.connection_timeout, obj.poll_interval, obj.retries) != (data.ip_address, data.snmp_profile_id, data.enabled, data.tower_id, data.vendor, data.connection_timeout, data.poll_interval, data.retries):
         obj.last_poll = None
+        obj.last_availability_check = None
         obj.status = "unknown"
         obj.failures = 0
         obj.down_since = None
@@ -900,6 +925,7 @@ def assign_device_snmp(device_id: str, data: DeviceSNMPAssignment, user=Depends(
     if obj.snmp_profile_id != data.snmp_profile_id:
         obj.snmp_profile_id = data.snmp_profile_id
         obj.last_poll = None
+        obj.last_availability_check = None
         obj.status = 'unknown'
         obj.failures = 0
         obj.down_since = None
@@ -1149,6 +1175,7 @@ def set_device_wireless_settings(device_id: str, data: WirelessSSIDInput, user=D
         commit(db, user, 'device.ssid.change_requested', device.id)
         result = device_management.run(device.ip_address, config, data.model_dump())
         device.last_poll = None
+        device.last_availability_check = None
         commit(db, user, 'device.ssid.' + result['status'], device.id)
         return result
     except device_management.ManagementError as exc:

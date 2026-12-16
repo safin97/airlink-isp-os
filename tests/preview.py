@@ -75,6 +75,18 @@ mega_backups = MegaBackupService(local_root, archive=local_archive, enabled=args
                                 restore_validate=local_restore.validate, restore_apply=local_restore.stage)
 
 def preview_broker(action, payload=None):
+    if action.startswith('performance.'):
+        from console.performance import action as performance_action
+        if action == 'performance.status':
+            return performance_action('status')
+        raise HTTPException(409, 'Resource limits apply on the installed AirLink Linux PC.')
+    if action.startswith('services.'):
+        if action == 'services.status':
+            return {'supported': False, 'operation': {}, 'busy': False,
+                    'services': [{'key': key, 'name': name, 'state': 'unavailable', 'loaded': False}
+                                 for key, name in [('monitor', 'Monitoring'), ('api', 'API and dashboard'), ('alerts', 'Alerts')]],
+                    'reason': 'Service restarts are available on the installed AirLink Linux OS.'}
+        raise HTTPException(409, 'Service restarts are unavailable in local preview.')
     if action.startswith('ssh.'):
         if action == 'ssh.password.prepare':
             return {'prepared': False}
@@ -259,6 +271,9 @@ if 'dashboard_station' not in {column['name'] for column in inspect(engine).get_
 if 'language' not in {column['name'] for column in inspect(engine).get_columns('telegram_message_templates')}:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE telegram_message_templates ADD COLUMN language VARCHAR(8) NOT NULL DEFAULT 'en'"))
+if 'last_availability_check' not in {column['name'] for column in inspect(engine).get_columns('devices')}:
+    with engine.begin() as connection:
+        connection.execute(text('ALTER TABLE devices ADD COLUMN last_availability_check DATETIME'))
 if 'connection_timeout' not in {column['name'] for column in inspect(engine).get_columns('devices')}:
     with engine.begin() as connection:
         connection.execute(text('ALTER TABLE devices ADD COLUMN connection_timeout INTEGER NOT NULL DEFAULT 2'))

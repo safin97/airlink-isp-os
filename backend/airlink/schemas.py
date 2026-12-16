@@ -34,7 +34,21 @@ class Setup(Login):
         return self
 
 
+class AirLinkConnectionInput(Strict):
+    username: str = Field(min_length=1, max_length=128)
+    password: Optional[str] = Field(default=None, max_length=1024)
+
+    @field_validator('username')
+    @classmethod
+    def valid_username(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError('AirLink username is required')
+        return value
+
+
 class UserInput(Login):
+    airlink_connection: Optional[AirLinkConnectionInput] = None
     show_snmp_profiles: Optional[bool] = None
     role: Literal["owner", "manager", "technician", "viewer"]
     manager_role_id: Optional[str] = None
@@ -219,6 +233,7 @@ class OwnerVisibilityInput(Strict):
 
 
 class ManagerUpdate(Strict):
+    airlink_connection: Optional[AirLinkConnectionInput] = None
     show_snmp_profiles: Optional[bool] = None
     role: Optional[Literal["manager", "technician", "viewer"]] = None
     manager_role_id: Optional[str] = None

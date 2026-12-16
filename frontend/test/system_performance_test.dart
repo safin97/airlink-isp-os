@@ -40,8 +40,9 @@ void main() {
     expect(tester.takeException(), isNull);
     await show('cpu');
     expect(find.text('NVIDIA CUDA'), findsNothing);
-    expect(find.text('CUDA device unavailable'), findsOneWidget);
-    expect(find.text('CUDA kernels: Unavailable'), findsOneWidget);
+    expect(find.text('CUDA device unavailable'), findsNothing);
+    expect(find.text('Processing: 100000000.0 samples/s'), findsOneWidget);
+    expect(find.text('CUDA kernels: Unavailable'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   testWidgets('PC performance includes latency without network traffic cards', (
@@ -104,14 +105,23 @@ void main() {
     expect(find.text('System TX & RX'), findsNothing);
     expect(find.text('Ethernet · eth0'), findsNothing);
     expect(find.text('24.5%'), findsOneWidget);
-    expect(find.byType(Card), findsNWidgets(7));
-    for (final title in ['CPU', 'Memory', 'Storage', 'Disk activity']) {
+    expect(find.byType(Card), findsNWidgets(5));
+    for (final title in [
+      'CPU',
+      'GPU',
+      'Memory',
+      'Disk activity',
+      'Google DNS',
+    ]) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('TX 1.00 Mbps\nRX 100.00 Mbps'), findsNothing);
     expect(find.text('12.4 ms'), findsOneWidget);
-    expect(find.text('No reply'), findsOneWidget);
-    expect(find.text('Not actual PUBG / Call of Duty ping'), findsOneWidget);
+    expect(find.text('No reply'), findsNothing);
+    expect(find.text('Gaming ms'), findsNothing);
+    expect(find.text('Storage'), findsNothing);
+    expect(find.textContaining('Unavailable'), findsNothing);
+    expect(find.text('Not actual PUBG / Call of Duty ping'), findsNothing);
     expect(find.text('1.00 MiB/s'), findsOneWidget);
     expect(find.text('NVIDIA RTX'), findsOneWidget);
     expect(find.text('0.0%'), findsOneWidget);
@@ -125,12 +135,17 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Unavailable'), findsWidgets);
+    expect(find.text('Unavailable'), findsNothing);
+    expect(find.byType(Card), findsNothing);
+    expect(
+      find.text('Waiting for current performance readings.'),
+      findsOneWidget,
+    );
     expect(find.text('0.0%'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-    'GPU follows CPU and updates active, idle and unavailable states',
+    'GPU follows CPU, keeps idle readings and hides unavailable telemetry',
     (tester) async {
       Future<void> show(String state, dynamic usage) async {
         await tester.pumpWidget(
@@ -139,6 +154,7 @@ void main() {
               body: SingleChildScrollView(
                 child: SystemPerformance(
                   data: {
+                    'cpu_percent': 12,
                     'gpus': [
                       {
                         'name': 'NVIDIA GeForce GTX 1660 Ti',
@@ -177,19 +193,91 @@ void main() {
 
       for (final usage in [null, -1, 101, double.nan, double.infinity, '25']) {
         await show('ready', usage);
-        expect(find.text('Usage unavailable'), findsOneWidget);
+        expect(find.text('GPU'), findsNothing);
         expect(find.text('Working · Idle'), findsNothing);
         expect(bar, findsNothing);
       }
       await show('loaded', 64);
-      expect(find.text('GPU detected; telemetry unavailable'), findsOneWidget);
+      expect(find.text('GPU'), findsNothing);
       expect(find.text('64.0%'), findsNothing);
       expect(bar, findsNothing);
       await show('not_loaded', 64);
-      expect(find.text('Driver not loaded'), findsOneWidget);
-      expect(find.text('GPU detected; driver not loaded'), findsOneWidget);
+      expect(find.text('GPU'), findsNothing);
       expect(bar, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'partial readings omit missing details and preserve measured zero',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SystemPerformance(
+                data: {
+                  'status': 'ready',
+                  'cpu_percent': 0,
+                  'memory': {'available_bytes': 1048576},
+                  'storage': {'percent': -1},
+                  'gpus': [
+                    {'status': 'ready', 'temperature_c': 42},
+                  ],
+                  'disk_write_bytes_sec': 0,
+                  'acceleration': {'status': 'unavailable', 'backend': 'sql'},
+                  'latency': {
+                    'google_dns': {'status': 'stale', 'rtt_ms': 12},
+                    'gaming': {'status': 'ready', 'rtt_ms': 0},
+                  },
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Card), findsNWidgets(5));
+      expect(find.text('0.0%'), findsOneWidget);
+      expect(find.text('1.0 MiB available'), findsOneWidget);
+      expect(find.text('42.0 °C'), findsOneWidget);
+      expect(find.text('0.00 MiB/s'), findsOneWidget);
+      expect(find.text('Write speed'), findsOneWidget);
+      expect(find.text('0.0 ms'), findsOneWidget);
+      expect(find.text('Not actual PUBG / Call of Duty ping'), findsOneWidget);
+      for (final missing in ['Clock:', 'VRAM:', 'Power:', 'Unavailable']) {
+        expect(find.textContaining(missing), findsNothing);
+      }
+      for (final missing in [
+        'Storage',
+        'Google DNS',
+        'Analytics acceleration',
+      ]) {
+        expect(find.text(missing), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('stale host samples do not display old performance as live', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SystemPerformance(
+            data: {
+              'status': 'stale',
+              'cpu_percent': 45,
+              'memory': {'percent': 50},
+              'gpus': [
+                {'status': 'ready', 'utilization_percent': 60},
+              ],
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Card), findsNothing);
+    expect(find.text('Performance readings are out of date.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

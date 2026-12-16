@@ -42,6 +42,8 @@ import 'deye_solar.dart';
 import 'ttlock.dart';
 import 'vpn_settings.dart';
 import 'ssh_settings.dart';
+import 'service_controls.dart';
+import 'performance_settings.dart';
 import 'client_portal.dart';
 
 Color get navy => themeColor(0xff071426, 0xfff2f5fa);
@@ -951,122 +953,48 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                 },
                               ),
                             if (pages[i] == 'ISP Card' && page == i)
-                              for (final dashboard in [true, false])
+                              for (var section = 0; section < 4; section++)
                                 Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 24,
+                                  padding: const EdgeInsetsDirectional.only(
+                                    start: 24,
                                     top: 3,
                                   ),
                                   child: ListTile(
+                                    key: section == 3
+                                        ? const ValueKey('isp-card-reports')
+                                        : null,
                                     dense: true,
-                                    selected:
-                                        !ispReports &&
-                                        ispDashboard == dashboard,
-                                    selectedColor: ispWorkspace
-                                        ? Colors.white
-                                        : blue,
-                                    selectedTileColor: ispWorkspace
-                                        ? const Color(0xff1c3e73)
-                                        : blue.withValues(alpha: .15),
+                                    selected: ispSection == section,
+                                    selectedColor: Colors.white,
+                                    selectedTileColor: const Color(0xff1c3e73),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        ispWorkspace ? 8 : 10,
-                                      ),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     leading: Icon(
-                                      dashboard
-                                          ? Icons.space_dashboard_outlined
-                                          : Icons.people_outline,
+                                      const [
+                                        Icons.dashboard_outlined,
+                                        Icons.people_outline,
+                                        Icons.wifi,
+                                        Icons.receipt_long_outlined,
+                                      ][section],
                                       size: 18,
                                     ),
                                     title: AppText(
-                                      dashboard ? 'Dashboard' : 'Users',
+                                      const [
+                                        'Dashboard',
+                                        'Users',
+                                        'Online users',
+                                        'Reports',
+                                      ][section],
                                     ),
                                     onTap: () {
-                                      setState(() {
-                                        ispReports = false;
-                                        ispDashboard = dashboard;
-                                      });
+                                      selectIspSection(section);
                                       if (Scaffold.of(context).isDrawerOpen) {
                                         Navigator.pop(context);
                                       }
                                     },
                                   ),
                                 ),
-                            if (pages[i] == 'ISP Card' &&
-                                page == i &&
-                                !ispDashboard &&
-                                !ispReports)
-                              for (final online in [false, true])
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 40,
-                                    top: 3,
-                                  ),
-                                  child: ListTile(
-                                    dense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    selected: ispOnline == online,
-                                    selectedColor: ispWorkspace
-                                        ? Colors.white
-                                        : blue,
-                                    selectedTileColor: ispWorkspace
-                                        ? const Color(0xff1c3e73)
-                                        : blue.withValues(alpha: .15),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        ispWorkspace ? 8 : 10,
-                                      ),
-                                    ),
-                                    leading: Icon(
-                                      online ? Icons.wifi : Icons.list_alt,
-                                      size: 16,
-                                    ),
-                                    title: AppText(
-                                      online ? 'Online users' : 'Users list',
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                    onTap: () {
-                                      setState(() => ispOnline = online);
-                                      if (Scaffold.of(context).isDrawerOpen) {
-                                        Navigator.pop(context);
-                                      }
-                                    },
-                                  ),
-                                ),
-                            if (pages[i] == 'ISP Card' && page == i)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 24,
-                                  top: 3,
-                                ),
-                                child: ListTile(
-                                  key: const ValueKey('isp-card-reports'),
-                                  dense: true,
-                                  selected: ispReports,
-                                  selectedColor: ispWorkspace
-                                      ? Colors.white
-                                      : blue,
-                                  selectedTileColor: ispWorkspace
-                                      ? const Color(0xff1c3e73)
-                                      : blue.withValues(alpha: .15),
-                                  leading: const Icon(
-                                    Icons.receipt_long_outlined,
-                                    size: 18,
-                                  ),
-                                  title: const AppText('Reports'),
-                                  onTap: () {
-                                    setState(() {
-                                      ispReports = true;
-                                    });
-                                    if (Scaffold.of(context).isDrawerOpen) {
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                                ),
-                              ),
                           ],
                         ),
                       ),
@@ -2565,6 +2493,11 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
           ),
           managerParentField(account: row),
           managerPlacesField(),
+          FieldSpec(
+            'airlink_connection',
+            'AirLink connection',
+            kind: 'airlink_connection',
+          ),
           if (canEditSection(api.user!, 'snmp_sharing'))
             FieldSpec(
               'show_snmp_profiles',
@@ -2581,6 +2514,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
           'parent_id': row['parent_id'] ?? '',
           'place_ids': row['place_ids'] ?? [],
           'show_snmp_profiles': row['show_snmp_profiles'] == true,
+          'airlink_connection': row['airlink_connection'],
         },
         save: (data) async {
           if (data['password'] != data['confirm_password']) {
@@ -2599,6 +2533,8 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
               if (data.containsKey('place_ids')) 'place_ids': data['place_ids'],
               if (data.containsKey('access_role_id'))
                 'access_role_id': data['access_role_id'],
+              if (data.containsKey('airlink_connection'))
+                'airlink_connection': data['airlink_connection'],
             },
           );
         },
@@ -3056,6 +2992,11 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
           accountTypeField(allowOwner: true),
           managerParentField(),
           managerPlacesField(),
+          FieldSpec(
+            'airlink_connection',
+            'AirLink connection',
+            kind: 'airlink_connection',
+          ),
           if (canEditSection(api.user!, 'snmp_sharing'))
             FieldSpec(
               'show_snmp_profiles',
@@ -3267,28 +3208,36 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     );
   }
 
+  int get ispSection => ispReports
+      ? 3
+      : ispDashboard
+      ? 0
+      : ispOnline
+      ? 2
+      : 1;
+
+  void selectIspSection(int index) => setState(() {
+    ispReports = index == 3;
+    ispDashboard = index == 0;
+    ispOnline = index == 2;
+  });
+
   Widget clients() => Sas4Theme(
-    child: ispReports
-        ? Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!ispDashboard) ...[
-                Sas4Tabs(
-                  labels: const ['Users list', 'Online users'],
-                  selected: ispOnline ? 1 : 0,
-                  onSelected: (index) => setState(() => ispOnline = index == 1),
-                ),
-                const SizedBox(height: 16),
-              ],
-              Sas4Clients(
-                key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
-                api: api,
-                showDashboard: ispDashboard,
-                showOnline: ispOnline,
-              ),
-            ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (ispReports)
+          Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
+        else
+          Sas4Clients(
+            key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
+            api: api,
+            showDashboard: ispDashboard,
+            showOnline: ispOnline,
+            onNavigate: selectIspSection,
           ),
+      ],
+    ),
   );
 
   Widget alertsView({bool recent = false}) {
@@ -3629,7 +3578,11 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     if (hasSection(api.user!, 'device_api_access'))
       'Device API logins': Icons.router_outlined,
     if (hasSection(api.user!, 'vpn')) 'VPN': Icons.vpn_key_outlined,
-    if (api.user?['role'] == 'owner') 'SSH remote access': Icons.terminal,
+    if (api.user?['role'] == 'owner') ...{
+      'AirLink services': Icons.restart_alt,
+      'Performance': Icons.speed,
+      'SSH remote access': Icons.terminal,
+    },
     'Session & permissions': Icons.security_outlined,
   };
 
@@ -3733,6 +3686,10 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
         return hasSection(api.user!, 'vpn')
             ? VpnSettings(api: api)
             : const SizedBox.shrink();
+      case 'Performance':
+        return PerformanceSettings(api: api);
+      case 'AirLink services':
+        return ServiceControls(api: api);
       case 'SSH remote access':
         return SshSettings(api: api);
       case 'Audit log':
@@ -3849,12 +3806,81 @@ class _ResourceDialogState extends State<ResourceDialog> with LanguageRebuild {
       final v = widget.initial[f.key] ?? f.initial;
       values[f.key] = v;
       controls[f.key] = TextEditingController(text: v?.toString() ?? '');
+      if (f.kind == 'airlink_connection') {
+        controls['${f.key}.username'] = TextEditingController(
+          text: (v as Map?)?['username']?.toString() ?? '',
+        );
+        controls['${f.key}.password'] = TextEditingController();
+      }
     }
     defaultVendorProfile();
   }
 
   String? selectedSnmpVersion;
   static const publicV2cProfile = 'preset:2c';
+
+  Widget airlinkConnectionField(FieldSpec field) {
+    final saved = values[field.key] as Map? ?? {};
+    final username = controls['${field.key}.username']!;
+    final password = controls['${field.key}.password']!;
+    final configured = saved['configured'] == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppText(
+          field.label,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        const AppText('airlinkcom.online · Saved for this manager account.'),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: username,
+          enabled: !busy,
+          decoration: InputDecoration(
+            labelText: tr('AirLink manager username'),
+            helperText: configured
+                ? null
+                : 'Optional. Leave both fields blank to configure later.',
+          ),
+          validator: (value) {
+            if ((configured || password.text.isNotEmpty) &&
+                (value ?? '').trim().isEmpty) {
+              return 'Enter the AirLink username';
+            }
+            return (value ?? '').length > 128
+                ? 'Use at most 128 characters'
+                : null;
+          },
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: password,
+          enabled: !busy,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: tr('AirLink manager password'),
+            helperText: configured
+                ? 'Leave blank to keep the saved password for this username.'
+                : 'Stored encrypted on the AirLink server.',
+            helperMaxLines: 3,
+          ),
+          validator: (value) {
+            if (username.text.trim().isNotEmpty &&
+                (!configured || username.text.trim() != saved['username']) &&
+                (value ?? '').isEmpty) {
+              return 'Enter the AirLink password';
+            }
+            return (value ?? '').length > 1024
+                ? 'Use at most 1024 characters'
+                : null;
+          },
+        ),
+      ],
+    );
+  }
 
   void defaultVendorProfile() {
     final preset = switch (values['vendor']) {
@@ -4012,6 +4038,18 @@ class _ResourceDialogState extends State<ResourceDialog> with LanguageRebuild {
               data['access_role_id'] = null;
             }
           }
+        } else if (f.kind == 'airlink_connection') {
+          final username = controls['${f.key}.username']!.text.trim();
+          final password = controls['${f.key}.password']!.text;
+          final saved = values[f.key] as Map? ?? {};
+          if (managerSelected &&
+              username.isNotEmpty &&
+              (username != saved['username'] || password.isNotEmpty)) {
+            data[f.key] = {
+              'username': username,
+              'password': password.isEmpty ? null : password,
+            };
+          }
         } else if (f.kind == 'manager_parent') {
           if (managerSelected && changedSelections.contains(f.key)) {
             data[f.key] = values[f.key] == '' ? null : values[f.key];
@@ -4059,11 +4097,17 @@ class _ResourceDialogState extends State<ResourceDialog> with LanguageRebuild {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final f in widget.fields)
-                if (!['multiselect', 'manager_parent'].contains(f.kind) ||
+                if (![
+                      'multiselect',
+                      'manager_parent',
+                      'airlink_connection',
+                    ].contains(f.kind) ||
                     managerSelected)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
-                    child: f.kind == 'multiselect'
+                    child: f.kind == 'airlink_connection'
+                        ? airlinkConnectionField(f)
+                        : f.kind == 'multiselect'
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

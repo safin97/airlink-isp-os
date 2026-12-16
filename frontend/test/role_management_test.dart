@@ -10,6 +10,50 @@ import 'package:airlink_isp_os/role_management.dart';
 import 'package:airlink_isp_os/section_access.dart';
 
 void main() {
+  testWidgets('owner can grant Excel export using an access role', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Map<String, dynamic>? saved;
+    final api = Api(
+      client: MockClient((request) async {
+        saved = jsonDecode(request.body);
+        return http.Response('{}', 200);
+      }),
+    )..user = {'role': 'owner'};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RoleEditor(
+            api: api,
+            accessGroup: true,
+            groups: const [],
+            initial: const {
+              'id': 'export-staff',
+              'name': 'Export staff',
+              'sections': ['isp_card'],
+              'editable_sections': [],
+              'deletable_sections': [],
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final export = find.byKey(const ValueKey('read-isp_user_export'));
+    expect(tester.widget<Checkbox>(export).value, isFalse);
+    await tester.ensureVisible(export);
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved!['sections'], ['isp_card', 'isp_user_export']);
+    expect(saved!['editable_sections'], isEmpty);
+    expect(saved!['deletable_sections'], isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deye Solar cannot be delegated through an access role', (
     tester,
   ) async {
