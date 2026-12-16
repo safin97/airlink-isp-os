@@ -1,0 +1,20 @@
+[Unit]
+Description=Prepare signed AirLink updates without installing
+Wants=network-online.target
+After=network-online.target airlink-controller.service
+ConditionPathExists=/etc/airlink/installed
+
+[Service]
+Type=oneshot
+ExecStart=/opt/airlink/venv/bin/python /opt/airlink/os/updates/prefetch.py
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+StateDirectory=airlink-system/updates
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/airlink-system/updates

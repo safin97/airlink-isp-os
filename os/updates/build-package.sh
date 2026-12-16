@@ -32,6 +32,7 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   nginx -t
   systemctl daemon-reload
   systemctl enable airlink-https.service airlink-analytics.service
+  systemctl enable --now airlink-update-prefetch.timer
   systemctl restart airlink-analytics.service
   systemctl reload nginx
   # The previous updater restarts API/workers; reload long-lived control code too.
@@ -43,6 +44,7 @@ chmod 0755 "$stage/DEBIAN/postinst"
 mkdir -p "$stage/etc/systemd/system"
 cp /opt/airlink/deployment/systemd/airlink-{api,monitor,analytics,alerts,controller,console,health,update-job,https}.service "$stage/etc/systemd/system/"
 cp /opt/airlink/deployment/systemd/airlink-pc-update-{check,install}.service "$stage/etc/systemd/system/"
+cp /opt/airlink/deployment/systemd/airlink-update-prefetch.{service,timer} "$stage/etc/systemd/system/"
 cp /opt/airlink/deployment/systemd/airlink-ssh{,-install}.service "$stage/etc/systemd/system/"
 install -D -m 0644 /opt/airlink/deployment/ssh-nftables.conf "$stage/etc/systemd/system/nftables.service.d/airlink-ssh.conf"
 cp /opt/airlink/deployment/systemd/airlink-health.timer "$stage/etc/systemd/system/"

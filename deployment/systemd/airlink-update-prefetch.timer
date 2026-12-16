@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare new AirLink releases in the background
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=30s
+Unit=airlink-update-prefetch.service
+
+[Install]
+WantedBy=timers.target
