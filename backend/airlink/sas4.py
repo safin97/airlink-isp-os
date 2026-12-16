@@ -774,6 +774,39 @@ def fetch_recharge(connection, password, user_id, transport=None, extension_id=N
                 'transaction_id': uuid.uuid4().hex}
 
 
+def fetch_credit_packages(connection, password, user_id, transport=None):
+    """Read manager-available service profiles without changing the subscriber."""
+    with sas4_session(connection, password, transport) as (client, headers):
+        permissions = user_permissions(client, headers)
+        require_recharge(permissions, 'credit')
+        record = raw_user(client, headers, user_id)
+        if type(record.get('profile_id')) is not int or record['profile_id'] < 1:
+            raise SAS4Error('The current package is unavailable. Please refresh the subscriber.')
+        can_change = can_change_current_profile(record, permissions)
+        items = [{'profile_id': record['profile_id'], 'name': record.get('profile_name') or 'Current package'}]
+        if can_change:
+            profiles = response_json(client.get(DEFAULT_SERVER + API_PATH + 'list/profile/0', headers=headers)).get('data')
+            if not isinstance(profiles, list):
+                raise SAS4Error('Package choices are unavailable. Please try again.')
+            choices = {row['id']: {'profile_id': row['id'], 'name': str(row['name'])}
+                       for row in profiles if isinstance(row, dict) and type(row.get('id')) is int
+                       and row['id'] > 0 and row.get('name')}
+            choices.setdefault(record['profile_id'], items[0])
+            items = list(choices.values())
+        return {'items': items, 'profile_id': record['profile_id'], 'can_change': can_change}
+
+
+@router.get('/users/{user_id}/recharge/packages')
+def get_credit_packages(user_id: int, user=Depends(sas4_access), db=Depends(get_db)):
+    if user_id < 1:
+        raise HTTPException(422, 'Invalid AirLink user ID')
+    connection, password = local_user_connection(db, user)
+    try:
+        return fetch_credit_packages(connection, password, user_id)
+    except (SAS4Error, httpx.HTTPError) as exc:
+        raise HTTPException(502, 'Package choices could not be loaded. Please try again.') from exc
+
+
 def redeem_card(connection, password, user_id, data, transport=None):
     with sas4_session(connection, password, transport) as (client, headers):
         require_recharge(user_permissions(client, headers), data.method)

@@ -103,6 +103,9 @@ void main() {
           matching: find.widgetWithText(FilledButton, 'Recharge card'),
         );
         await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(writes, isEmpty);
+        await tester.tap(find.widgetWithText(FilledButton, 'Confirm recharge'));
         await tester.pump();
         expect(writes.length, 1);
         expect(

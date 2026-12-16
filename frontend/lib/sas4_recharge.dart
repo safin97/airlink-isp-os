@@ -44,6 +44,10 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   List<Map<String, dynamic>> packages = [];
   Map<String, dynamic>? selectedPackage;
   String? packagesError;
+  List<Map<String, dynamic>> creditPackages = [];
+  int? creditProfileId;
+  String? creditPackagesError;
+  bool confirming = false;
   int cardsVersion = 0;
   String method = 'credit';
   int? extensionId;
@@ -98,7 +102,8 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
               !choosingPackage)) &&
       (method != 'extend' ||
           (extensionId != null && info?['extension']?['cost'] != null)) &&
-      (method != 'credit' || info?['manager_cost'] != null) &&
+      (method != 'credit' ||
+          (info?['manager_cost'] != null && info?['profile_id'] is int)) &&
       (method != 'fastpay' || info?['customer_price'] != null);
 
   @override
@@ -115,7 +120,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
     super.dispose();
   }
 
-  Future<void> load({int? selectedExtension}) async {
+  Future<void> load({int? selectedExtension, bool quoteOnly = false}) async {
     setState(() {
       loading = true;
       error = null;
@@ -131,12 +136,38 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
       setState(() {
         final initial = info == null;
         info = Map<String, dynamic>.from(data);
+        if (creditProfileId == null || quoteOnly) {
+          creditProfileId = info?['profile_id'] as int?;
+        }
         extensionId = info?['extension']?['id'];
         if (initial) {
           method = methods['credit'] == true ? 'credit' : 'fib';
         }
       });
-      if (selectedExtension == null) {
+      if (selectedExtension == null &&
+          !quoteOnly &&
+          methods['credit'] == true) {
+        try {
+          final choices = await widget.api.request(
+            '/integrations/sas4/users/${widget.userId}/recharge/packages',
+          );
+          if (!mounted) return;
+          setState(() {
+            creditPackages = (choices['items'] as List)
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList();
+            creditPackagesError = null;
+          });
+        } catch (_) {
+          if (!mounted) return;
+          setState(() {
+            creditPackages = [];
+            creditPackagesError =
+                'Package choices are unavailable. Reopen recharge to retry.';
+          });
+        }
+      }
+      if (selectedExtension == null && !quoteOnly) {
         try {
           final configs = await widget.api.request('/payments/methods');
           final payments = await widget.api.request(
@@ -515,8 +546,126 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   }
 
   Future<void> recharge() async {
-    if (submitting || submitted || !ready || !form.currentState!.validate()) {
+    if (submitting ||
+        submitted ||
+        confirming ||
+        !ready ||
+        !form.currentState!.validate()) {
       return;
+    }
+    if (method == 'credit') {
+      setState(() => confirming = true);
+      try {
+        final target = creditProfileId ?? info!['profile_id'];
+        if (target != info!['profile_id']) {
+          final plan = creditPackages.firstWhere(
+            (p) => p['profile_id'] == target,
+          );
+          final change = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const AppText('Change package?'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${info!['username']}: ${info!['profile']} → ${plan['name']}',
+                  ),
+                  const SizedBox(height: 12),
+                  const AppText(
+                    'This changes the subscriber package immediately. You will review the new recharge cost before confirming the charge.',
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const AppText('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const AppText('Change package and review price'),
+                ),
+              ],
+            ),
+          );
+          if (change != true || !mounted) return;
+          setState(() {
+            submitting = true;
+            submitted = true;
+          });
+          final saved = await widget.api.request(
+            '/integrations/sas4/users/${widget.userId}',
+            method: 'PUT',
+            retry: false,
+            body: {
+              'changes': {'profile_id': target},
+            },
+          );
+          if (saved['saved'] != true) {
+            throw StateError(
+              'Package change was not confirmed. Reopen this user before retrying.',
+            );
+          }
+          await load(quoteOnly: true);
+          if (!mounted) return;
+          if (error != null ||
+              info?['profile_id'] != target ||
+              info?['manager_cost'] == null) {
+            throw StateError(
+              'The new recharge price could not be verified. Reopen this user before retrying.',
+            );
+          }
+          setState(() {
+            submitting = false;
+            submitted = false;
+          });
+        }
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const AppText('Confirm recharge'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('User: ${info!['username']}'),
+                Text('${tr('Selected package')}: ${info!['profile']}'),
+                Text(
+                  'Recharge cost: ${info!['manager_cost']} ${info!['currency'] ?? ''}',
+                ),
+                const SizedBox(height: 12),
+                const AppText(
+                  'Are you sure you want to recharge this subscriber using Manager balance?',
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const AppText('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const AppText('Confirm recharge'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            error = e.toString();
+            submitting = false;
+          });
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => confirming = false);
+      }
     }
     setState(() {
       submitting = true;
@@ -967,7 +1116,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('recharge-method-${type.$1}'),
-                  onTap: loading || submitted
+                  onTap: loading || submitted || submitting || confirming
                       ? null
                       : () => setState(() {
                           method = type.$1;
@@ -1170,11 +1319,51 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                       ],
                     ],
                     if (method == 'credit') ...[
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('credit-package-$creditProfileId'),
+                        initialValue: creditProfileId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: tr('Choose package'),
+                          border: const OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final plan in {
+                            for (final plan in creditPackages)
+                              plan['profile_id']: plan,
+                            if (info!['profile_id'] is int)
+                              info!['profile_id']: {
+                                'profile_id': info!['profile_id'],
+                                'name': info!['profile'],
+                              },
+                          }.values)
+                            DropdownMenuItem<int>(
+                              value: plan['profile_id'] as int,
+                              child: Text('${plan['name']}'),
+                            ),
+                        ],
+                        onChanged:
+                            loading ||
+                                submitting ||
+                                submitted ||
+                                confirming ||
+                                !permitted
+                            ? null
+                            : (value) =>
+                                  setState(() => creditProfileId = value),
+                      ),
+                      if (creditPackagesError != null)
+                        Text(creditPackagesError!),
+                      const SizedBox(height: 12),
                       Text(
                         'Manager balance: ${info!['manager_balance'] ?? '—'}',
                       ),
                       Text(
-                        'Recharge cost: ${info!['manager_cost'] ?? 'Unavailable'} ${info!['currency'] ?? ''}',
+                        creditProfileId != info!['profile_id']
+                            ? tr(
+                                'The recharge price will be checked after the package change.',
+                              )
+                            : 'Recharge cost: ${info!['manager_cost'] ?? 'Unavailable'} ${info!['currency'] ?? ''}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const AppText(
@@ -1253,7 +1442,8 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
           ),
           if (order == null && !choosingMethod)
             FilledButton.icon(
-              onPressed: loading || submitted || info == null || !ready
+              onPressed:
+                  loading || submitted || confirming || info == null || !ready
                   ? null
                   : recharge,
               icon: Icon(bank ? Icons.qr_code : Icons.credit_card),

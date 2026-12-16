@@ -185,8 +185,8 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 ),
               ),
             );
-      if (mounted && saved == true) {
-        if (recharge) {
+      if (mounted) {
+        if (recharge && saved == true) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: AppText('Card recharged successfully.')),
           );

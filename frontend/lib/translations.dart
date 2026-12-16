@@ -1,5 +1,23 @@
 // UI copy: English key → Kurdish Badini (Arabic script), Arabic.
 const translations = <String, List<String>>{
+  "Confirm recharge": ["پشتڕاستکرنا پڕکرنێ", "تأكيد الشحن"],
+  "Change package?": ["پاکێجێ بگۆهۆڕە؟", "تغيير الباقة؟"],
+  "Change package and review price": [
+    "پاکێجێ بگۆهۆڕە و بهای ببینە",
+    "تغيير الباقة ومراجعة السعر",
+  ],
+  "Are you sure you want to recharge this subscriber using Manager balance?": [
+    "تو پشتڕاستی دێ ڤی بەشداربووی ب بالانسێ ڕێڤەبەری پڕکەی؟",
+    "هل أنت متأكد من شحن هذا المشترك باستخدام رصيد المدير؟",
+  ],
+  "This changes the subscriber package immediately. You will review the new recharge cost before confirming the charge.": [
+    "ئەڤە پاکێجا بەشداربووی دەستبەجێ دگۆهۆڕیت. پێش پشتڕاستکرنێ دێ بهایێ نوو ببینی.",
+    "سيتم تغيير باقة المشترك فوراً. ستراجع تكلفة الشحن الجديدة قبل تأكيد الخصم.",
+  ],
+  "The recharge price will be checked after the package change.": [
+    "پشتی گۆهۆڕینا پاکێجێ دێ بهایێ پڕکرنێ بهێتە پشکنین.",
+    "سيتم التحقق من سعر الشحن بعد تغيير الباقة.",
+  ],
   "Matching users": ["بکارهێنەرێن گونجای", "المستخدمون المطابقون"],
   "Matching records": ["تۆمارێن گونجای", "السجلات المطابقة"],
   "On this page": ["ل ڤێ لاپەڕێ", "في هذه الصفحة"],

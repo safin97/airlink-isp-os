@@ -148,6 +148,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (method == 'credit') {
+        expect(writes, isEmpty);
+        await tester.tap(find.widgetWithText(FilledButton, 'Confirm recharge'));
+        await tester.pumpAndSettle();
+      }
       final body = jsonDecode(writes.single.body);
       if (method == 'fib') {
         expect(body['provider'], 'fib');

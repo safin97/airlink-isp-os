@@ -211,8 +211,9 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: AppText('Card recharged successfully.')),
       );
-      await load(preserveEdits: true);
     }
+    // A confirmed package change may be followed by a cancelled recharge.
+    await load(preserveEdits: true);
     if (mounted) setState(() => saving = false);
   }
 
