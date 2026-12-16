@@ -231,8 +231,19 @@ def download_package(meta):
                 raise FileNotFoundError('No downloaded package')
             verify_package(meta)
         except (OSError, ValueError, subprocess.SubprocessError):
-            download(meta['url'], ROOT / 'package.deb', meta['size'], progress=progress)
-            verify_package(meta)
+            from .transfer import CHUNK_SIZE, discard_parts, download_parts
+            package = ROOT / 'package.deb'
+            ranged = meta['size'] >= CHUNK_SIZE and download_parts(
+                meta, package, lambda: urllib.request.build_opener(HTTPSOnly()), progress)
+            if not ranged:
+                download(meta['url'], package, meta['size'], progress=progress)
+            try:
+                verify_package(meta)
+            except Exception:
+                # Never keep bad cached ranges for the next retry.
+                discard_parts(package)
+                raise
+            discard_parts(package)
         atomic(ROOT / 'transfer.json', {'status': 'verified', 'version': meta['version'],
                'sequence': meta['sequence'], 'received': meta['size'], 'total': meta['size']})
     except Exception as exc:

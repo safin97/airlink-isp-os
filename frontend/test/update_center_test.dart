@@ -225,7 +225,9 @@ void main() {
         .5,
       );
       complete = true;
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(actions, contains('/api/updates/install'));
       await tester.pumpAndSettle();
       expect(actions, [
         '/api/updates/check',

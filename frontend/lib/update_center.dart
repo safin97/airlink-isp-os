@@ -323,7 +323,7 @@ class _UpdateCenterState extends State<UpdateCenter> with LanguageRebuild {
             );
       }
       setState(() => phase = 'Downloading signed update…');
-      await Future<void>.delayed(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(seconds: 1));
     }
     if (mounted) {
       throw StateError(
