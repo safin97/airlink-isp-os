@@ -47,6 +47,7 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
   List<Map<String, dynamic>> creditPackages = [];
   int? creditProfileId;
   String? creditPackagesError;
+  bool? creditCanChange;
   bool confirming = false;
   int cardsVersion = 0;
   String method = 'credit';
@@ -157,11 +158,13 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                 .map((item) => Map<String, dynamic>.from(item))
                 .toList();
             creditPackagesError = null;
+            creditCanChange = choices['can_change'] as bool?;
           });
         } catch (_) {
           if (!mounted) return;
           setState(() {
             creditPackages = [];
+            creditCanChange = null;
             creditPackagesError =
                 'Package choices are unavailable. Reopen recharge to retry.';
           });
@@ -1354,6 +1357,10 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
                       ),
                       if (creditPackagesError != null)
                         Text(creditPackagesError!),
+                      if (creditCanChange == false)
+                        const AppText(
+                          'Your SAS4 account can only recharge the current package for this subscriber.',
+                        ),
                       const SizedBox(height: 12),
                       Text(
                         'Manager balance: ${info!['manager_balance'] ?? '—'}',

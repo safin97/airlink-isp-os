@@ -1,5 +1,10 @@
 // UI copy: English key → Kurdish Badini (Arabic script), Arabic.
 const translations = <String, List<String>>{
+  "Your SAS4 account can only recharge the current package for this subscriber.":
+      [
+        "هەژمارا تە یا SAS4 تەنێ دشێت پاکێجا نوکە یا ڤی بەشداربووی پڕ بکەت.",
+        "حسابك في SAS4 يسمح فقط بشحن الباقة الحالية لهذا المشترك.",
+      ],
   "Confirm recharge": ["پشتڕاستکرنا پڕکرنێ", "تأكيد الشحن"],
   "Change package?": ["پاکێجێ بگۆهۆڕە؟", "تغيير الباقة؟"],
   "Change package and review price": [
