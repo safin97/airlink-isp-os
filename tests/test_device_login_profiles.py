@@ -99,8 +99,11 @@ def test_selected_profile_requires_verified_session_and_own_account(client, owne
     assert result.json()['credential_source'] == 'Roof devices'
     assert BODY['password'] not in result.text
     assert client.get('/api/integrations/sas4/online-device', headers=owner, params={**query, 'session_id': '91'}).status_code == 409
-    _, manager = user(client, owner, 'manager')
+    mid, manager = user(client, owner, 'manager')
     client.put('/api/integrations/sas4', headers=manager, json={'username': 'sas-manager', 'password': 'sas-secret'})
+    assert client.get('/api/integrations/sas4/online-device', headers=manager, params=query).status_code == 403
+    assert client.put('/api/users/' + mid + '/sections', headers=owner,
+        json={'sections': ['isp_card', 'online_device_login']}).status_code == 200
     assert client.get('/api/integrations/sas4/online-device', headers=manager, params=query).status_code == 404
     client.put(PATH + '/' + pid, headers=owner, json={**BODY, 'enabled': False})
     assert client.get('/api/integrations/sas4/online-device', headers=owner, params=query).status_code == 409

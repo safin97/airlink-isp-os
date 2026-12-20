@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'device_ip_link.dart';
 import 'app_language.dart';
 import 'wireless_clients_dialog.dart';
 
@@ -123,7 +124,7 @@ class _DeviceManagementDialogState extends State<DeviceManagementDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.device['ip_address'] ?? ''),
+              DeviceIpLink(widget.device['ip_address']),
               const SizedBox(height: 12),
               FilledButton.tonalIcon(
                 onPressed: busy

@@ -57,7 +57,7 @@ void main() {
       expect(find.textContaining('dBm'), findsNothing);
       expect(
         find.byTooltip(
-          'Device brand detected from its public page. Live readings require supported SNMP access; device login is not supported for every brand.',
+          'Device brand detected. Live readings require supported SNMP access; device login is not supported for every brand.',
         ),
         findsWidgets,
       );

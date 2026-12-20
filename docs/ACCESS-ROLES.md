@@ -11,10 +11,15 @@ The role editor includes the existing operational sections, Settings, Software U
 - FIB Bank recharge
 - Managers and Inventory administration
 - Card System, Device login, Towers API, Customer device access and Device API access
+- Online user device login
 - TTLock and Deye configuration and sharing
 - Payment setup and Client portal settings
 - Customer Telegram bot, Telegram account lookup, Telegram notifications and Twilio WhatsApp messaging
 - Backups and restore, VPN, PC and GPU updates, and SNMP visibility sharing
+
+## Online user device login
+
+**Online user device login** controls who sees the login icon beside an IP address in **ISP Card → Online Users** and can log in to that customer's device. It is off by default, including for managers who already have ISP Card. Grant **View** for **ISP Card** and **Online user device login** to log in and read the device; grant **Edit** for both to change its SSID as well. Without Device login or Customer device access View, the manager enters the device username and password manually. The IP address itself opens the device's own web page in a new tab; it is an ordinary link and is not controlled by this permission.
 
 ## FIB and FastPay
 

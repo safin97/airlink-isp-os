@@ -39,7 +39,7 @@ def test_verified_session_uses_scoped_saved_login(client, owner, monkeypatch):
         assert client.get(PATH, headers=owner, params={**QUERY, **change}).status_code == 409
     assert client.get(PATH, headers=owner, params={**QUERY, 'ip_address': '127.0.0.1'}).status_code == 422
     _, manager = user(client, owner, 'manager')
-    assert client.get(PATH, headers=manager, params=QUERY).status_code == 409
+    assert client.get(PATH, headers=manager, params=QUERY).status_code == 403
     assert client.get(PATH, params=QUERY).status_code == 401
     assert calls == ['10.2.3.4']
 
@@ -215,13 +215,25 @@ def test_manual_login_read_permission_and_settings_write_permission(client, owne
     async def collect(*args):
         return {'vendor': 'MikroTik'}
     monkeypatch.setattr(online_device, 'collect', collect)
+    # ISP Card alone no longer allows device login, and the grant needs ISP Card.
+    assert client.post(PATH + '/login', headers=manager, json=MANUAL).status_code == 403
+    grants = lambda view, edit: client.put('/api/users/' + mid + '/sections', headers=owner,
+        json={'sections': view, 'editable_sections': edit}).raise_for_status()
+    grants(['online_device_login'], ['online_device_login'])
+    assert client.post(PATH + '/login', headers=manager, json=MANUAL).status_code == 403
+    both = ['isp_card', 'online_device_login']
+    grants(both, [])
     writes = []
     monkeypatch.setattr(online_device.device_management, 'run', lambda address, config, change: writes.append(change) or {'status': 'accepted'})
     assert client.post(PATH + '/login', headers=manager, json=MANUAL).status_code == 200
     assert client.put(PATH + '/settings', headers=manager, json={**MANUAL, 'change': CHANGE}).status_code == 403
     assert not writes
-    client.put('/api/users/' + mid + '/sections', headers=owner,
-               json={'sections': ['isp_card'], 'editable_sections': ['isp_card']}).raise_for_status()
+    for partial in (['isp_card'], ['online_device_login']):
+        grants(both, partial)
+        assert client.post(PATH + '/login', headers=manager, json=MANUAL).status_code == 200
+        assert client.put(PATH + '/settings', headers=manager, json={**MANUAL, 'change': CHANGE}).status_code == 403
+    assert not writes
+    grants(both, both)
     result = client.put(PATH + '/settings', headers=manager, json={**MANUAL, 'change': CHANGE})
     assert result.status_code == 200, result.text
     assert writes == [CHANGE]

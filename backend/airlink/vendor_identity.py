@@ -16,7 +16,7 @@ BRAND_ONLY_VENDORS = frozenset({'tenda', 'tplink', 'ruijie', 'hikvision'})
 
 def identify_vendor(object_id='', description='', family=None):
     oid = str(object_id).strip().lstrip('.')
-    text = str(description).lower()[:2048]
+    text = str(description).lower()[:9216]
     def enterprise(number):
         root = '1.3.6.1.4.1.' + str(number)
         return oid == root or oid.startswith(root + '.')
@@ -25,7 +25,7 @@ def identify_vendor(object_id='', description='', family=None):
         family = confirmed
     elif family is None:
         if re.search(r'\b(mikrotik|routeros)\b', text): family = 'mikrotik'
-        elif re.search(r'\b(ubiquiti|ubnt|airos|airmax|airfiber|af-?(?:60(?:-lr)?|[45]x))\b', text): family = 'ubiquiti'
+        elif re.search(r'\b(?:airos_|(?:ubiquiti|ubnt|airos|airmax|airfiber|af-?(?:60(?:-lr)?|[45]x))\b)', text): family = 'ubiquiti'
         elif re.search(r'\bmimosa\b', text): family = 'mimosa'
         elif re.search(r'(?<![a-z0-9])tenda(?![a-z0-9])', text): family = 'tenda'
         elif re.search(r'(?<![a-z0-9])(?:tp[-\s]?link|tplinkwifi|tplinklogin)(?![a-z0-9])', text): family = 'tplink'

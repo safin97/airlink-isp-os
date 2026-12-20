@@ -33,6 +33,7 @@ import 'wireless_clients_dialog.dart';
 import 'device_management_dialog.dart';
 import 'ethernet_ports_dialog.dart';
 import 'device_downtime_history.dart';
+import 'device_ip_link.dart';
 import 'backups.dart';
 import 'ip_address_sort.dart';
 import 'device_api_access_panel.dart';
@@ -2228,7 +2229,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                           ),
                           deviceReading(row, 'uptime_seconds'),
                           deviceDowntime(row),
-                          row['ip_address'],
+                          DeviceIpLink(row['ip_address']),
                           deviceStatus(row),
                           row['vendor_label'] ?? row['vendor'],
                         ],

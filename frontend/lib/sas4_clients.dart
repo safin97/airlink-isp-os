@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'device_ip_link.dart';
+import 'online_device_dialog.dart';
 import 'section_access.dart';
 import 'sas4_user_details.dart';
 import 'sas4_recharge.dart';
@@ -150,6 +152,23 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
       if (!quiet && mounted && version == requestVersion) {
         setState(() => busy = false);
       }
+    }
+  }
+
+  Future<void> openDevice(dynamic row) async {
+    if (viewingUser || !canLoginOnlineDevice(widget.api.user ?? {})) return;
+    viewingUser = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => OnlineDeviceDialog(
+          api: widget.api,
+          row: Map<String, dynamic>.from(row),
+        ),
+      );
+    } finally {
+      viewingUser = false;
     }
   }
 
@@ -440,7 +459,15 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                 detail('Expiration', Text(text(row['expiration']))),
                 detail('AirLink manager', Text(text(row['manager']))),
               ] else ...[
-                detail('IP address', SelectableText(text(row['ip_address']))),
+                detail(
+                  'IP address',
+                  DeviceIpLink(
+                    row['ip_address'],
+                    onLogin: canLoginOnlineDevice(widget.api.user ?? {})
+                        ? () => openDevice(row)
+                        : null,
+                  ),
+                ),
                 detail(
                   'Device type',
                   Text(
@@ -554,7 +581,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
             'connecting' =>
               'Checking device identity and available monitoring readings.',
             'identity_only' =>
-              'Device brand detected from its public page. Live readings require supported SNMP access; device login is not supported for every brand.',
+              'Device brand detected. Live readings require supported SNMP access; device login is not supported for every brand.',
             'credentials_required' =>
               'Save a device username and password in Device login in the sidebar.',
             'authentication_failed' =>
@@ -751,7 +778,15 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                                     DataCell(Text(text(row['profile']))),
                                   if (onlineOnly) ...[
                                     DataCell(
-                                      SelectableText(text(row['ip_address'])),
+                                      DeviceIpLink(
+                                        row['ip_address'],
+                                        onLogin:
+                                            canLoginOnlineDevice(
+                                              widget.api.user ?? {},
+                                            )
+                                            ? () => openDevice(row)
+                                            : null,
+                                      ),
                                     ),
                                     DataCell(
                                       Text(

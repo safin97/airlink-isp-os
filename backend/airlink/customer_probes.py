@@ -11,6 +11,7 @@ from .models import CustomerProbeSettings, SAS4UserConnection, User, now
 from .security import cipher
 from .vendor_identity import VENDOR_LABELS, BRAND_ONLY_VENDORS
 from .device_api import detect_vendor
+from .mac_vendors import mac_vendor
 
 DEFAULTS = {'enabled': True, 'community': '', 'api_username': '', 'api_password': '',
             'verify_tls': True, 'allow_http': True, 'try_public_snmp': False}
@@ -59,7 +60,7 @@ async def public_vendor(address, config):
     try:
         return await asyncio.wait_for(detect_vendor(address, {
             'allow_http': config.get('allow_http', True),
-            'verify_tls': config.get('verify_tls', True)}), timeout=4)
+            'verify_tls': config.get('verify_tls', True)}), timeout=6)
     except Exception:
         return 'generic'
 
@@ -210,6 +211,15 @@ class ProbeService:
                     if key in self.pending:
                         row['telemetry_status'] = 'connecting'
                         row['telemetry_refreshing'] = True
+            if row['detected_vendor'] == 'generic':
+                # Many routers hide their web page from the internet side. The
+                # session's MAC address still names the maker; never used for login.
+                vendor = mac_vendor(row.get('mac_address'))
+                if vendor != 'generic':
+                    row.update(detected_vendor=vendor, vendor_label=VENDOR_LABELS[vendor],
+                               vendor_detection_source='MAC address')
+                    if vendor in BRAND_ONLY_VENDORS and row['telemetry_status'] in ('credentials_required', 'api_unavailable'):
+                        row['telemetry_status'] = 'identity_only'
         return result
 
 

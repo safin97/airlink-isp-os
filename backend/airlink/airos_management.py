@@ -31,7 +31,7 @@ class PinnedKey(paramiko.MissingHostKeyPolicy):
             raise ManagementError('SSH host key changed. Verify the device before reconnecting.', 409)
 
 
-def execute(client, command, content=None):
+def execute(client, command, content=None, timeout=8):
     """Only internal literal commands; never interpolate a user-supplied value."""
     channel = client.get_transport().open_session(timeout=4)
     channel.settimeout(4)
@@ -40,7 +40,7 @@ def execute(client, command, content=None):
         if content is not None:
             channel.sendall(content)
         channel.shutdown_write()
-        output, errors, deadline = bytearray(), bytearray(), time.monotonic() + 8
+        output, errors, deadline = bytearray(), bytearray(), time.monotonic() + timeout
         while True:
             if channel.recv_ready():
                 output.extend(channel.recv(32768))
@@ -79,6 +79,29 @@ def settings(raw):
                 'name': values.get('wireless.' + str(index) + '.devname', 'Wireless ' + str(index)),
                 'ssid': value, 'editable': True})
     return values, radios
+
+
+def status_values(raw, values):
+    """mca-status prints key=value text on airOS; accept JSON where provided."""
+    text = raw.decode('utf-8', errors='replace')
+    if text.lstrip().startswith('{'):
+        return airos_values(json.loads(text), inventory=True)
+    status = {}
+    for item in re.split(r'[\r\n,]+', text):
+        key, sep, value = item.partition('=')
+        if sep:
+            status[key.strip()] = value.strip()
+    speed = re.match(r'(\d+)', status.get('lanSpeed', ''))
+    # Only a station's signal describes this subscriber's link.
+    station = values.get('radio.1.mode', '').lower() in ('managed', 'sta', 'station')
+    return airos_values({
+        'wireless': {'mode': 'sta' if station else 'ap', 'signal': status.get('signal'),
+                     'essid': values.get('wireless.1.ssid'), 'frequency': status.get('freq')},
+        'interfaces': [{'ifname': 'eth0', 'status': {'plugged': status.get('lanPlugged'),
+                        'speed': speed[1] if speed else None}}],
+        'host': {'devmodel': status.get('platform'), 'fwversion': status.get('firmwareVersion'),
+                 'uptime': status.get('uptime'), 'totalram': status.get('memTotal'),
+                 'freeram': status.get('memFree')}}, inventory=True)
 
 
 def change_ssid(client, raw, change):
@@ -131,7 +154,7 @@ def connect(address, config, change=None):
         values, radios = settings(raw)
         if change:
             return change_ssid(client, raw, change)
-        data = airos_values(json.loads(execute(client, 'mca-status')), inventory=True)
+        data = status_values(execute(client, 'mca-status'), values)
         return {'vendor': 'Ubiquiti', 'settings': radios, 'restart_on_save': True,
             'wireless': [{'name': r['name'], 'ssid': r['ssid'], 'signal_dbm': data.get('signal_dbm')} for r in radios],
             'ethernet': [{**p, 'status': 'link-ok'} for p in data['ethernet_links']],

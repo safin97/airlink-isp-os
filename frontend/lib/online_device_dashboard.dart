@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'app_language.dart';
+
+typedef DevicePing = Future<Map<String, dynamic>> Function(String host);
 
 /// Responsive presentation of device-reported readings. Missing values stay
 /// unavailable; the dashboard never fills gaps with sample telemetry.
@@ -10,6 +13,7 @@ class OnlineDeviceDashboard extends StatelessWidget {
   final VoidCallback onSettings;
   final Widget details;
   final String? error, message;
+  final DevicePing? onPing;
 
   const OnlineDeviceDashboard({
     super.key,
@@ -25,6 +29,7 @@ class OnlineDeviceDashboard extends StatelessWidget {
     this.showSubscription = true,
     this.error,
     this.message,
+    this.onPing,
   });
 
   List<Map> records(String key) =>
@@ -234,6 +239,13 @@ class OnlineDeviceDashboard extends StatelessWidget {
                           },
                         ),
                         const SizedBox(height: 12),
+                        if (onPing != null) ...[
+                          _PingCard(
+                            key: const ValueKey('device-ping'),
+                            onPing: onPing!,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         if (showSubscription)
                           _AccountCard(
                             username: text(
@@ -503,6 +515,175 @@ class _InfoCard extends StatelessWidget {
       },
     ),
   );
+}
+
+class _PingCard extends StatefulWidget {
+  final DevicePing onPing;
+  const _PingCard({super.key, required this.onPing});
+
+  @override
+  State<_PingCard> createState() => _PingCardState();
+}
+
+class _PingCardState extends State<_PingCard> {
+  final host = TextEditingController(text: '8.8.8.8');
+  Map<String, dynamic>? result;
+  String? error;
+  bool running = false;
+
+  @override
+  void dispose() {
+    host.dispose();
+    super.dispose();
+  }
+
+  Future<void> run([String? target]) async {
+    if (running) return;
+    if (target != null) host.text = target;
+    final value = host.text.trim();
+    setState(() {
+      result = null;
+      error = value.isEmpty ? 'Enter an IP address or DNS name.' : null;
+      running = value.isNotEmpty;
+    });
+    if (value.isEmpty) return;
+    try {
+      final next = await widget.onPing(value);
+      if (mounted) setState(() => result = next);
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = e is StateError ? e.message : e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => running = false);
+    }
+  }
+
+  String ms(dynamic value) => value is num
+      ? '${value.toStringAsFixed(value < 10 ? 1 : 0)} ms'
+      : tr('Unavailable');
+
+  @override
+  Widget build(BuildContext context) {
+    final received = (result?['received'] as num?) ?? 0;
+    final loss = (result?['loss_percent'] as num?) ?? 100;
+    final color = received == 0
+        ? const Color(0xffb42318)
+        : loss > 0
+        ? const Color(0xffd97706)
+        : const Color(0xff08a84e);
+    final address = result?['address'];
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AppText(
+            'Ping from device',
+            style: TextStyle(
+              color: Color(0xff081b42),
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          const AppText(
+            'The customer device sends 4 pings to this IP address or DNS name.',
+            style: TextStyle(color: Color(0xff65758b), fontSize: 12),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('device-ping-host'),
+                  controller: host,
+                  enabled: !running,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: tr('IP address or DNS name'),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => run(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                key: const ValueKey('device-ping-run'),
+                onPressed: running ? null : run,
+                child: const AppText('Ping'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final target in const ['8.8.8.8', '1.1.1.1', 'google.com'])
+                ActionChip(
+                  label: Text(target),
+                  onPressed: running ? null : () => run(target),
+                ),
+            ],
+          ),
+          if (running) ...[
+            const SizedBox(height: 10),
+            const LinearProgressIndicator(minHeight: 3),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 10),
+            AppText(error!, style: const TextStyle(color: Color(0xffb42318))),
+          ],
+          if (result != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  received == 0 ? tr('No reply') : ms(result!['avg_ms']),
+                  style: const TextStyle(
+                    color: Color(0xff081b42),
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                _StatusPill(
+                  '${tr('Packet loss')}: $loss%',
+                  color,
+                  compact: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _Reading(
+              Icons.lan_outlined,
+              tr('Address'),
+              address == null || address == result!['host']
+                  ? '${result!['host']}'
+                  : '${result!['host']} ($address)',
+            ),
+            _Reading(
+              Icons.reply_all,
+              tr('Replies'),
+              '$received / ${result!['sent']}',
+            ),
+            if (received > 0)
+              _Reading(
+                Icons.speed,
+                tr('Minimum / maximum'),
+                '${ms(result!['min_ms'])} / ${ms(result!['max_ms'])}',
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _AccountCard extends StatelessWidget {

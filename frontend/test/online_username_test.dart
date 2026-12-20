@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
+import 'package:airlink_isp_os/online_device_dialog.dart';
 import 'package:airlink_isp_os/sas4_clients.dart';
 import 'package:airlink_isp_os/sas4_user_details.dart';
 
@@ -70,9 +71,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('192.0.2.1'));
+      await tester.tap(find.byTooltip('Log in to device'));
       await tester.pumpAndSettle();
+      expect(find.byType(OnlineDeviceDialog), findsOneWidget);
       expect(find.byType(Sas4UserDetails), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OnlineDeviceDialog), findsNothing);
       await tester.tap(find.text('customer'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('View profile'));

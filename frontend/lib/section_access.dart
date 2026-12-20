@@ -34,6 +34,7 @@ const administrativeSections = <String, String>{
   'whatsapp': 'Twilio WhatsApp messaging',
   'pc_updates': 'PC and GPU updates',
   'snmp_sharing': 'SNMP visibility sharing',
+  'online_device_login': 'Online user device login',
 };
 const assignableSections = <String, String>{
   ...operationalSections,
@@ -99,6 +100,14 @@ bool hasSection(Map<String, dynamic> user, String key) {
 bool canExportIspUsers(Map<String, dynamic> user) =>
     user['role'] == 'owner' ||
     (hasSection(user, 'isp_card') && hasSection(user, 'isp_user_export'));
+
+bool canLoginOnlineDevice(Map<String, dynamic> user) =>
+    user['role'] == 'owner' ||
+    (hasSection(user, 'isp_card') && hasSection(user, 'online_device_login'));
+
+bool canEditOnlineDevice(Map<String, dynamic> user) =>
+    canEditSection(user, 'isp_card') &&
+    canEditSection(user, 'online_device_login');
 
 bool canEditSection(Map<String, dynamic> user, String key) {
   if (user['role'] == 'owner') return true;
@@ -334,6 +343,7 @@ const featureRoutes = <String, String>{
   '/towers-api-profiles': 'towers_api',
   '/integrations/sas4/device-login-profiles': 'device_login',
   '/integrations/sas4/device-access': 'customer_device_access',
+  '/integrations/sas4/online-device': 'online_device_login',
   '/device-api-access': 'device_api_access',
   '/payments/gateways': 'payment_gateways',
   '/client-portal': 'client_portal',
@@ -391,6 +401,10 @@ String featureRequestAction(String method, String path, Object? body) {
     return 'delete';
   }
   if (path.startsWith('/card-system/') && path.endsWith('/pin')) return 'view';
+  if (path == '/integrations/sas4/online-device/login' ||
+      path == '/integrations/sas4/online-device/ping') {
+    return 'view';
+  }
   return 'edit';
 }
 

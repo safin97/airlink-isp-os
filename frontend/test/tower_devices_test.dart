@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:url_launcher/link.dart';
 import 'package:airlink_isp_os/api.dart';
 import 'package:airlink_isp_os/main.dart';
 
@@ -155,6 +156,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Devices at North'), findsOneWidget);
       expect(find.text('3 devices'), findsOneWidget);
+      final deviceLinks = tester.widgetList<Link>(find.byType(Link)).toList();
+      expect(deviceLinks.map((link) => link.uri.toString()).toSet(), {
+        'http://192.0.2.1',
+        'http://192.0.2.2',
+        'http://192.0.2.3',
+      });
+      expect(
+        deviceLinks.every((link) => link.target == LinkTarget.blank),
+        isTrue,
+      );
       expect(find.text('Tower'), findsNothing);
       expect(find.text('SNMP status'), findsNothing);
       expect(find.text('Connected'), findsNothing);

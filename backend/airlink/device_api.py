@@ -277,9 +277,17 @@ async def airos(client, base, credentials, inventory=False):
         'username': credentials['api_username'], 'password': credentials['api_password'],
         'uri': '/status.cgi', 'submit': 'Login'}.items()}
     status, raw = await request(client, 'POST', base + '/login.cgi', files=payload)
+    headers = {}
+    if status in (404, 405):
+        # airOS 8 replaced the login form with an authentication endpoint.
+        async with client.stream('POST', base + '/api/auth', data={
+                'username': credentials['api_username'], 'password': credentials['api_password']}) as response:
+            status = response.status_code
+            if response.headers.get('x-csrf-id'):
+                headers['X-CSRF-ID'] = response.headers['x-csrf-id']
     if status not in (200, 302, 303):
         raise PermissionError('Device API login failed')
-    status, raw = await request(client, 'GET', base + '/status.cgi')
+    status, raw = await request(client, 'GET', base + '/status.cgi', headers=headers)
     if status != 200:
         raise PermissionError('Device API status unavailable')
     return airos_values(json.loads(raw), inventory=inventory)
@@ -324,7 +332,7 @@ async def detect_vendor(address, config, transport=None):
     for scheme in schemes:
         base = scheme + '://' + host + '/'
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(1, connect=.7), follow_redirects=False,
+            async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=1), follow_redirects=False,
                     trust_env=False, verify=config.get('verify_tls', True), transport=transport) as client:
                 async def public_page(url):
                     async with client.stream('GET', url) as response:
@@ -334,19 +342,21 @@ async def detect_vendor(address, config, transport=None):
                             if len(content) > MAX_RESPONSE:
                                 raise ValueError('Device response too large')
                         return response.status_code, response.headers, content.decode('utf-8', errors='ignore')
-                status, headers, page = await public_page(base)
-                # Login redirects on the same device are common on airOS/Mimosa.
-                if status in (301, 302, 303, 307, 308):
-                    target = urljoin(base, headers.get('location', ''))
-                    if urlsplit(target).netloc != urlsplit(base).netloc or urlsplit(target).scheme != scheme:
-                        continue
+                target = base
+                # airOS checks its session cookie through several local redirects.
+                for _ in range(5):
                     status, headers, page = await public_page(target)
+                    if status not in (301, 302, 303, 307, 308):
+                        break
+                    target = urljoin(target, headers.get('location', ''))
+                    if urlsplit(target).netloc != urlsplit(base).netloc or urlsplit(target).scheme != scheme:
+                        break
                 if status not in (200, 401, 403):
                     continue
                 # Older routers advertise their brand in a public Basic/Digest
                 # realm even when the login page itself requires authentication.
                 branding = (headers.get('www-authenticate', '')[:512] + '\n'
-                            + headers.get('server', '')[:256] + '\n' + page[:2048])
+                            + headers.get('server', '')[:256] + '\n' + page[:8192])
                 vendor = identify_vendor(description=branding)
                 if vendor != 'generic':
                     return vendor

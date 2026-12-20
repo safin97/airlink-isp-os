@@ -42,10 +42,13 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
   final loginUsername = TextEditingController();
   final loginPassword = TextEditingController();
   final ssids = <String, TextEditingController>{};
-  String? fingerprint, message;
+  String? fingerprint, pingFingerprint, message;
   bool mustReload = false;
-  bool get canEdit =>
-      !towerLogin && canEditSection(widget.api.user ?? {}, 'isp_card');
+  bool get canEdit => !towerLogin && canEditOnlineDevice(widget.api.user ?? {});
+  // Saved logins are separate grants; without them only manual login is offered.
+  bool canReadSaved(String section) =>
+      widget.api.user?['role'] == 'owner' ||
+      hasSection(widget.api.user ?? {}, section);
 
   @override
   void dispose() {
@@ -69,8 +72,42 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
       loginErrorStatus = null;
       message = null;
       fingerprint = null;
+      pingFingerprint = null;
       mustReload = false;
     });
+  }
+
+  /// Runs on the customer device with the login that is already connected.
+  Future<Map<String, dynamic>> pingFromDevice(String host) async {
+    final known = fingerprint ?? data?['connection']?['ssh_fingerprint'];
+    Future<dynamic> send(String? key) => widget.api.request(
+      '/integrations/sas4/online-device/ping',
+      method: 'POST',
+      body: {
+        ...payload(),
+        if (key != null) 'ssh_fingerprint': key,
+        'host': host,
+        'vendor': '${data!['vendor']}',
+        'connection': data!['connection'],
+      },
+    );
+    var result = await send(known ?? pingFingerprint);
+    if (result['requires_trust'] == true) {
+      // Ubiquiti pings over SSH: trust the first key, then require the same key.
+      final offered = result['ssh_fingerprint'];
+      if (known != null || pingFingerprint != null || offered is! String) {
+        throw StateError('SSH host key changed. Connection stopped.');
+      }
+      if (!mounted || data == null) {
+        throw StateError('Device connection changed.');
+      }
+      pingFingerprint = offered;
+      result = await send(offered);
+      if (result['requires_trust'] == true) {
+        throw StateError('SSH key verification failed. Connection stopped.');
+      }
+    }
+    return Map<String, dynamic>.from(result);
   }
 
   String radioKey(Map radio) => '${radio['menu']}:${radio['id']}';
@@ -202,12 +239,14 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
       loginErrorStatus = null;
     });
     try {
-      final result = await widget.api.request(
-        towerLogin
-            ? '/devices/${Uri.encodeComponent(widget.towerDeviceId!)}/login-profiles'
-            : deviceLoginProfilesPath,
-      );
-      final defaults = towerLogin
+      final result = !towerLogin && !canReadSaved('device_login')
+          ? []
+          : await widget.api.request(
+              towerLogin
+                  ? '/devices/${Uri.encodeComponent(widget.towerDeviceId!)}/login-profiles'
+                  : deviceLoginProfilesPath,
+            );
+      final defaults = towerLogin || !canReadSaved('customer_device_access')
           ? <String, dynamic>{}
           : await widget.api.request('/integrations/sas4/device-access');
       if (mounted) {
@@ -223,6 +262,12 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
               defaults['enabled'] != false &&
               defaults['has_api_password'] == true &&
               '${defaults['api_username'] ?? ''}'.isNotEmpty;
+          if (!towerLogin &&
+              profileId == 'auto' &&
+              !canReadSaved('device_login') &&
+              !canReadSaved('customer_device_access')) {
+            profileId = 'manual';
+          }
         });
       }
     } catch (e) {
@@ -520,7 +565,7 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
                   AppText(
                     towerLogin
                         ? 'This API overview is read-only. Use Manage device in Towers for wireless changes.'
-                        : 'Read-only access. ISP Card edit permission is required to save.',
+                        : 'Read-only access. ISP Card and Online user device login edit permissions are required to save.',
                   ),
                 for (final radio in data!['settings']) ...[
                   TextField(
@@ -663,6 +708,9 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
             onClose: busy ? null : () => Navigator.pop(context),
             onSettings: () => setState(() => showDetails = !showDetails),
             details: connectedDetails(),
+            onPing: towerLogin || data!['connection'] == null
+                ? null
+                : pingFromDevice,
           )
         : towerLogin
         ? TowerApiLogin(

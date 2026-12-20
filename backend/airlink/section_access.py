@@ -9,7 +9,8 @@ ADMINISTRATIVE = ('isp_user_export', 'fib_recharge', 'managers', 'inventory_admi
                   'towers_api', 'card_system', 'ttlock', 'deye_management',
                   'backups', 'vpn', 'payment_gateways', 'client_portal',
                   'customer_device_access', 'device_api_access', 'telegram_bot',
-                  'telegram_account', 'telegram_notifications', 'whatsapp', 'pc_updates', 'snmp_sharing')
+                  'telegram_account', 'telegram_notifications', 'whatsapp', 'pc_updates', 'snmp_sharing',
+                  'online_device_login')
 ASSIGNABLE = (*OPERATIONAL, 'software_updates', 'settings', 'roles', 'access_roles', 'deye', *ADMINISTRATIVE)
 ALL = ASSIGNABLE
 OWNER_PAGES = (*OPERATIONAL, 'software_updates', 'settings', 'access_roles', 'deye', 'managers',
@@ -130,6 +131,7 @@ FEATURE_ROUTES = {
     '/api/towers-api-profiles': 'towers_api',
     '/api/integrations/sas4/device-login-profiles': 'device_login',
     '/api/integrations/sas4/device-access': 'customer_device_access',
+    '/api/integrations/sas4/online-device': 'online_device_login',
     '/api/device-api-access': 'device_api_access',
     '/api/payments/gateways': 'payment_gateways',
     '/api/client-portal': 'client_portal',
@@ -182,6 +184,8 @@ def request_action(method, path, body=None):
         return 'delete'
     if path.startswith('/api/card-system/') and path.endswith('/pin'):
         return 'view'
+    if path in ('/api/integrations/sas4/online-device/login', '/api/integrations/sas4/online-device/ping'):
+        return 'view'  # Credentials in body; these operations change nothing.
     return 'edit'
 
 
@@ -194,6 +198,9 @@ def enforce_request(user, method, path, body=None):
     path = path.rstrip('/')
     feature = administrative_feature(path)
     if feature:
+        if feature == 'online_device_login':
+            # Device login is an additional grant inside ISP Card, never a way around it.
+            require_feature(user, 'isp_card', method, path, body)
         return require_feature(user, feature, method, path, body)
     if path == '/api/integrations/customer-telegram' and (method not in ('GET', 'HEAD', 'OPTIONS') or has_capability(user, 'telegram_bot')):
         return require_feature(user, 'telegram_bot', method, path, body)
@@ -232,8 +239,6 @@ def enforce_request(user, method, path, body=None):
         return require(('isp_card', 'noc'))
     if path == '/api/integrations/sas4/online-count':
         return require(('noc',))
-    if path == '/api/integrations/sas4/online-device/login' and method == 'POST':
-        return require_any(user, ('isp_card',))  # Credentials in body; this operation only reads.
     if path.startswith(('/api/integrations/sas4/', '/api/payments/')):
         return require(('isp_card',))
     if path.startswith('/api/reports/'):

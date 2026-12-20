@@ -30,6 +30,24 @@ const translations = <String, List<String>>{
   "Clear search": ["لێگەریانێ پاک بکە", "مسح البحث"],
   "Updates automatically": ["ب خۆکار دهێتە نووکرن", "يتحدث تلقائياً"],
   "View details": ["وردەکاریان ببینە", "عرض التفاصيل"],
+  "Ping from device": ["پینگ ژ ئامیری", "بينغ من الجهاز"],
+  "The customer device sends 4 pings to this IP address or DNS name.": [
+    "ئامیرێ کڕیاری 4 پینگان بۆ ڤی ناڤنیشانێ IP یان ناڤێ DNS دهنێریت.",
+    "يرسل جهاز العميل 4 طلبات بينغ إلى عنوان IP أو اسم DNS هذا.",
+  ],
+  "IP address or DNS name": [
+    "ناڤنیشانێ IP یان ناڤێ DNS",
+    "عنوان IP أو اسم DNS",
+  ],
+  "Enter an IP address or DNS name.": [
+    "ناڤنیشانێ IP یان ناڤێ DNS بنڤیسە.",
+    "أدخل عنوان IP أو اسم DNS.",
+  ],
+  "Ping": ["پینگ", "بينغ"],
+  "No reply": ["بێ بەرسڤ", "لا يوجد رد"],
+  "Packet loss": ["ونبوونا پاکێتان", "فقدان الحزم"],
+  "Replies": ["بەرسڤ", "الردود"],
+  "Minimum / maximum": ["کێمترین / زێدەترین", "الأدنى / الأعلى"],
   "Connection details": ["وردەکاریێن گرێدانێ", "تفاصيل الاتصال"],
   "Users per page": ["بکارهێنەر ل هەر لاپەڕێ", "مستخدمون لكل صفحة"],
   "What would you like to do?": ["دێ چ بکەی؟", "ماذا تريد أن تفعل؟"],
@@ -361,6 +379,15 @@ const translations = <String, List<String>>{
     "يتحدث كل ٣٠ ثانية",
   ],
   "Loading…": ["د بارکرنێ دا…", "جارٍ التحميل…"],
+  "Online user device login": [
+    "چوونا ژوور بۆ ئامیرێ بکارهێنەرێ ئۆنلاین",
+    "تسجيل الدخول إلى جهاز المستخدم المتصل",
+  ],
+  "Log in to device": ["چوونا ژوور بۆ ئامیرەی", "تسجيل الدخول إلى الجهاز"],
+  "Open device in a new tab": [
+    "ئامیرەی د تابەکا نوی دا ڤەکە",
+    "فتح الجهاز في علامة تبويب جديدة",
+  ],
   "IP address": ["ناڤونیشانێ IP", "عنوان IP"],
   "ISP Card • Dashboard": [
     "کارتا ئینتەرنێتێ • داشبۆرد",

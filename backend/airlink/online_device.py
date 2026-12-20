@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from . import device_api, device_access, sas4, sas4_reports, device_login_profiles, device_management, routeros_native
+from . import device_api, device_tls, device_access, sas4, sas4_reports, device_login_profiles, device_management, device_ping, routeros_native
 from .customer_probes import valid_address
 from .db import get_db
 from .models import now, audit
@@ -141,7 +141,7 @@ def with_connection(result, config):
 
 async def branding(client, base):
     url = base + '/'
-    for _ in range(3):
+    for _ in range(5):  # airOS 6 sets its session cookie through /cookiechecker.
         async with client.stream('GET', url) as response:
             if response.status_code in (301, 302, 303, 307, 308):
                 target = urljoin(url, response.headers.get('location', ''))
@@ -182,13 +182,17 @@ async def collect_once(address, config, transport=None):
         return await asyncio.to_thread(airos_management.connect, address, config)
     host = '[' + address + ']' if ':' in address else address
     schemes = ['https', 'http'] if config.get('protocol') == 'both' else [config.get('protocol', 'https')]
-    for scheme in schemes:
+    attempts = [(scheme, None) for scheme in schemes]
+    while attempts:
+        scheme, pinned = attempts.pop(0)
         base = scheme + '://' + host + (':' + str(config['port']) if config.get('port') else '')
-        async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=1), follow_redirects=False,
-                trust_env=False, verify=config.get('verify_tls', True), transport=transport) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=4) if pinned else httpx.Timeout(2, connect=1), follow_redirects=False,
+                trust_env=False, verify=pinned or config.get('verify_tls', True), transport=transport) as client:
             try:
                 page, landing_path = await branding(client, base)
-                if 'mikrotik' in page or 'routeros' in page or config.get('vendor_hint') == 'mikrotik':
+                if pinned and not airmax_branding(page, landing_path):
+                    continue  # Only airOS may log in with a self-signed certificate.
+                if not pinned and ('mikrotik' in page or 'routeros' in page or config.get('vendor_hint') == 'mikrotik'):
                     result = await routeros(client, base, config)
                     return {**result, 'web_url': base}
                 if airmax_branding(page, landing_path) or config.get('vendor_hint', '').startswith('ubiquiti'):
@@ -206,7 +210,10 @@ async def collect_once(address, config, transport=None):
                         'settings_note': 'For M5 / AC SSID editing, select Ubiquiti SSH. Full settings are in the device web interface.'}
             except PermissionError:
                 raise
-            except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+                if (scheme == 'https' and not pinned and config.get('allow_self_signed_airos')
+                        and device_tls.certificate_rejected(exc)):
+                    attempts.insert(0, (scheme, device_tls.pinned_context()))
                 continue
     raise RuntimeError('No supported device API responded. Enable RouterOS REST or airOS web access and check the saved connection settings.')
 
@@ -316,6 +323,12 @@ class DeviceChange(DeviceLogin):
     connection: Optional[ResolvedConnection] = None
 
 
+class DevicePing(DeviceLogin):
+    host: str = Field(min_length=1, max_length=255)
+    vendor: Literal['MikroTik', 'Ubiquiti']
+    connection: ResolvedConnection
+
+
 def resolve_login(data, db, user):
     address = valid_address(data.ip_address)
     if not address:
@@ -331,7 +344,8 @@ def resolve_login(data, db, user):
 @router.post('/online-device/login')
 def login_device(data: DeviceLogin, user=Depends(sas4.sas4_access), db=Depends(get_db)):
     address, config, source = resolve_login(data, db, user)
-    config = {**config, 'verify_tls': True}
+    # airOS ships self-signed certificates. This explicit login may pin one; all other checks stay strict.
+    config = {**config, 'verify_tls': True, 'allow_self_signed_airos': True}
     if data.login is None and config.get('transport') not in ('routeros', 'routeros_tls'):
         config = {**config, 'transport': 'auto', 'ssh_fingerprint': data.ssh_fingerprint}
     try:
@@ -348,6 +362,51 @@ def login_device(data: DeviceLogin, user=Depends(sas4.sas4_access), db=Depends(g
         raise HTTPException(502, str(exc)) from None
     return {**result, 'username': data.username, 'ip_address': address, 'credential_source': source,
             'fetched_at': now().isoformat()}
+
+
+@router.post('/online-device/ping')
+def ping_from_device(data: DevicePing, user=Depends(sas4.sas4_access), db=Depends(get_db)):
+    from contextlib import suppress
+    from redis.exceptions import RedisError
+    from . import api
+    host = device_ping.valid_host(data.host)
+    if not host:
+        raise HTTPException(422, 'Enter a valid IP address or DNS name, for example 8.8.8.8 or google.com.')
+    address, config, _ = resolve_login(data, db, user)
+    config = {**config, **data.connection.model_dump(), 'verify_tls': True}
+    config['ssh_fingerprint'] = data.ssh_fingerprint or data.connection.ssh_fingerprint
+    transport = config['transport']
+    if (transport == 'airos_ssh') != (data.vendor == 'Ubiquiti') and transport != 'web':
+        raise HTTPException(409, 'Reconnect to the device and try again.')
+    if data.vendor == 'Ubiquiti' and transport == 'web':
+        config['port'] = None  # The web port is not the SSH port.
+    try:
+        lock = api.cache.lock('online-device-ping:' + address, timeout=40, blocking_timeout=0)
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, 'A ping is already running on this device.')
+    except RedisError:
+        raise HTTPException(503, 'Device ping coordination is unavailable') from None
+    try:
+        if data.vendor == 'Ubiquiti':
+            result = device_ping.airos(address, config, host)
+        else:
+            run = device_ping.rest if transport == 'web' else device_ping.native
+            result = asyncio.run(asyncio.wait_for(run(address, config, host), timeout=25))
+    except PermissionError:
+        raise HTTPException(502, 'Device login rejected. Check the username, password and device permissions.') from None
+    except device_management.ManagementError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, 'The ping took too long. Try again.') from None
+    except (OSError, EOFError, routeros_native.APIError, httpx.HTTPError, ValueError):
+        raise HTTPException(502, 'The device connection stopped during the ping. Try again.') from None
+    finally:
+        with suppress(Exception):
+            lock.release()
+    if not result.get('requires_trust'):
+        audit(db, user, 'online_device.ping', address)
+        db.commit()
+    return result
 
 
 async def native_change(address, config, change):

@@ -74,7 +74,7 @@ class Connection:
             raise APIError('Device response is too large')
         return (await self.reader.readexactly(size)).decode('utf-8', errors='replace')
 
-    async def command(self, path, attributes=None):
+    async def command(self, path, attributes=None, timeout=5):
         async def exchange():
             self.writer.write(b''.join(word(v) for v in [path] +
                 ['=' + key + '=' + str(value) for key, value in (attributes or {}).items()]) + b'\0')
@@ -107,7 +107,7 @@ class Connection:
                     if failed:
                         raise APIError('Device command is unavailable or permission was denied')
                     return result or ([values] if values else [])
-        return await asyncio.wait_for(exchange(), 5)
+        return await asyncio.wait_for(exchange(), timeout)
 
     async def read(self, path, payload=None):
         menu, _, query = path.partition('?')
