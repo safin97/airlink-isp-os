@@ -165,6 +165,7 @@ async def preview_lifespan(app):
             mega_backups.start()
             customer_messages = asyncio.create_task(api.customer_telegram.worker())
             twilio_whatsapp_messages = asyncio.create_task(api.twilio_whatsapp.worker())
+            api.trading.service.start()
         api.deye_monitor_service.start()
         from monitoring import worker
         worker.cache = api.cache
@@ -193,7 +194,7 @@ async def preview_lifespan(app):
         alert_task = asyncio.create_task(local_alerts())
     print('AirLink local mode: ' + ('LIVE — real AirLink and device monitoring' if args.live else 'DEMO — sample AirLink data'), flush=True)
     if args.no_automations:
-        print('Background payments, messaging, cloud backups and alert dispatch: OFF', flush=True)
+        print('Background payments, messaging, cloud backups, alert dispatch and the trading bot: OFF', flush=True)
     try:
         yield
     finally:
@@ -218,6 +219,7 @@ async def preview_lifespan(app):
             monitor_task.cancel()
             with suppress(asyncio.CancelledError):
                 await monitor_task
+        api.trading.service.stop()
         api.deye_monitor_service.stop()
         api.customer_collector_service.stop()
         api.registration_username_service.stop()
@@ -331,9 +333,9 @@ DEMO_ONLINE_USER = {
     'mac_address': '02:00:00:00:05:AC', 'nas': 'Preview NAS',
 }
 
-def preview_fetch_clients(connection, password, page=1, search='', count=7, transport=None, online=False):
+def preview_fetch_clients(connection, password, page=1, search='', count=7, transport=None, online=False, status=None):
     matches = not search or search.casefold() in DEMO_ONLINE_USER['username'].casefold()
-    rows = [dict(DEMO_ONLINE_USER)] if matches else []
+    rows = [dict(DEMO_ONLINE_USER)] if matches and status in (None, 'active') else []
     return {'clients': rows, 'total': len(rows), 'page': page, 'per_page': count,
             'last_page': 1, 'fetched_at': now().isoformat()}
 

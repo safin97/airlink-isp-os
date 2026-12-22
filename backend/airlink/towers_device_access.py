@@ -2,7 +2,9 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from . import device_login_profiles as profiles, online_device, section_access, routeros_native, tower_routeros
@@ -50,9 +52,69 @@ def delete_profile(profile_id: str, user=Depends(owner), db=Depends(get_db)):
     db.commit()
 
 
+MIKROTIK = ('mikrotik', 'mikrotik_switch', 'mikrotik_ccr')
+FINGERPRINT = r'^SHA256:[A-Za-z0-9+/]{43}$'
+
+
 class LoginInput(BaseModel):
+    """One login source, like Online users: a saved profile, the saved Device login, or a temporary login."""
     model_config = ConfigDict(extra='forbid')
-    profile_id: str = Field(min_length=1, max_length=36)
+    profile_id: Optional[str] = Field(default=None, min_length=1, max_length=36)
+    login: Optional[online_device.TemporaryLogin] = None
+    use_online_login: bool = False
+    ssh_fingerprint: Optional[str] = Field(default=None, pattern=FINGERPRINT)
+
+    @model_validator(mode='after')
+    def single_source(self):
+        if sum((self.login is not None, bool(self.profile_id), self.use_online_login)) != 1:
+            raise ValueError('Choose one device login')
+        return self
+
+
+class SettingsChange(tower_routeros.Change):
+    profile_id: Optional[str] = Field(default=None, min_length=1, max_length=36)
+    login: Optional[online_device.TemporaryLogin] = None
+    use_online_login: bool = False
+    ssh_fingerprint: Optional[str] = Field(default=None, pattern=FINGERPRINT)
+    connection: Optional[online_device.ResolvedConnection] = None
+
+    @model_validator(mode='after')
+    def single_source(self):
+        LoginInput.single_source(self)
+        return self
+
+
+class TowerPing(LoginInput):
+    host: str = Field(min_length=1, max_length=255)
+    vendor: Literal['MikroTik', 'Ubiquiti']
+    connection: online_device.ResolvedConnection
+
+
+def login_configuration(db, user, data):
+    if data.login is not None:
+        return data.login.configuration(), 'Temporary login'
+    if data.use_online_login:
+        from .customer_probes import configuration
+        section_access.require_any(user, ('customer_device_access',))
+        config = configuration(db, user)
+        if not config.get('enabled') or not config.get('api_username') or not config.get('api_password'):
+            raise HTTPException(409, 'Save the device username and password in Device login in the sidebar.')
+        return {**config, 'transport': 'auto', 'protocol': 'both' if config.get('allow_http') else 'https'}, 'Device login'
+    return profiles.selected_configuration(db, user, data.profile_id)
+
+
+def device_configuration(device, config, data):
+    mikrotik = device.vendor in MIKROTIK
+    config = {**config, 'transport': config.get('transport', 'web'), 'verify_tls': True,
+              'tower_panel': mikrotik,
+              'vendor_hint': 'mikrotik' if mikrotik else device.vendor or ''}
+    if not mikrotik:
+        # Same rules as Online users: airOS may pin its self-signed certificate, and
+        # detection tries web, RouterOS and Ubiquiti SSH one by one.
+        config['allow_self_signed_airos'] = True
+        if config['transport'] not in ('routeros', 'routeros_tls'):
+            config.update(transport='auto', ssh_fingerprint=data.ssh_fingerprint)
+    return config
 
 
 @router.get('/api/devices/{device_id}/login-profiles')
@@ -66,28 +128,79 @@ def login_profiles(device_id: str, user=Depends(access), db=Depends(get_db)):
 @router.post('/api/devices/{device_id}/login')
 def login(device_id: str, data: LoginInput, user=Depends(access), db=Depends(get_db)):
     from .api import check_device
+    from .device_management import ManagementError
     device = check_device(db, user, device_id)
-    config, source = profiles.selected_configuration(db, user, data.profile_id)
+    config, source = login_configuration(db, user, data)
     # Resolve the address from authorized inventory, never from the request body.
-    config = {**config, 'transport': config.get('transport', 'web'),
-              'tower_panel': device.vendor in ('mikrotik', 'mikrotik_switch', 'mikrotik_ccr'),
-              'vendor_hint': 'mikrotik' if device.vendor in ('mikrotik_switch', 'mikrotik_ccr') else device.vendor}
+    config = device_configuration(device, config, data)
     try:
         result = asyncio.run(online_device.collect(device.ip_address, config))
     except PermissionError:
         raise HTTPException(502, 'Device login rejected. Check the saved username, password and device permissions.') from None
-    except TimeoutError:
+    except ManagementError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except (TimeoutError, asyncio.TimeoutError):
         raise HTTPException(504, 'Device API connection timed out. Check the service and port.') from None
     except (OSError, EOFError, ValueError, RuntimeError, routeros_native.APIError):
-        raise HTTPException(502, 'Device API connection failed. Check the saved connection type, port and enabled device service (MikroTik API, API-SSL or REST).') from None
-    audit(db, user, 'tower_device.login', device_id)
-    db.commit()
+        raise HTTPException(502, 'Device API connection failed. Check the saved connection type, port and enabled device service (MikroTik API, API-SSL, REST, airOS web or SSH).') from None
+    if not result.get('requires_trust'):
+        audit(db, user, 'tower_device.login', device_id)
+        db.commit()
     return {**result, 'username': device.name, 'ip_address': device.ip_address,
             'credential_source': source, 'fetched_at': now().isoformat()}
 
 
+@router.post('/api/devices/{device_id}/ping')
+def ping(device_id: str, data: TowerPing, user=Depends(access), db=Depends(get_db)):
+    from contextlib import suppress
+    import httpx
+    from redis.exceptions import RedisError
+    from . import api, device_ping
+    from .device_management import ManagementError
+    host = device_ping.valid_host(data.host)
+    if not host:
+        raise HTTPException(422, 'Enter a valid IP address or DNS name, for example 8.8.8.8 or google.com.')
+    device = api.check_device(db, user, device_id)
+    address = device.ip_address
+    config, _ = login_configuration(db, user, data)
+    config = {**config, **data.connection.model_dump(), 'verify_tls': True,
+              'ssh_fingerprint': data.ssh_fingerprint or data.connection.ssh_fingerprint}
+    transport = config['transport']
+    if (transport == 'airos_ssh') != (data.vendor == 'Ubiquiti') and transport != 'web':
+        raise HTTPException(409, 'Reconnect to the device and try again.')
+    if data.vendor == 'Ubiquiti' and transport == 'web':
+        config['port'] = None  # The web port is not the SSH port.
+    try:
+        lock = api.cache.lock('online-device-ping:' + address, timeout=40, blocking_timeout=0)
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, 'A ping is already running on this device.')
+    except RedisError:
+        raise HTTPException(503, 'Device ping coordination is unavailable') from None
+    try:
+        if data.vendor == 'Ubiquiti':
+            result = device_ping.airos(address, config, host)
+        else:
+            run = device_ping.rest if transport == 'web' else device_ping.native
+            result = asyncio.run(asyncio.wait_for(run(address, config, host), timeout=25))
+    except PermissionError:
+        raise HTTPException(502, 'Device login rejected. Check the username, password and device permissions.') from None
+    except ManagementError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, 'The ping took too long. Try again.') from None
+    except (OSError, EOFError, routeros_native.APIError, httpx.HTTPError, ValueError):
+        raise HTTPException(502, 'The device connection stopped during the ping. Try again.') from None
+    finally:
+        with suppress(Exception):
+            lock.release()
+    if not result.get('requires_trust'):
+        audit(db, user, 'tower_device.ping', device_id)
+        db.commit()
+    return result
+
+
 @router.put('/api/devices/{device_id}/settings')
-def save_settings(device_id: str, data: tower_routeros.Change, user=Depends(access), db=Depends(get_db)):
+def save_settings(device_id: str, data: SettingsChange, user=Depends(access), db=Depends(get_db)):
     from contextlib import suppress
     from redis.exceptions import RedisError
     from . import api
@@ -96,7 +209,14 @@ def save_settings(device_id: str, data: tower_routeros.Change, user=Depends(acce
     device = api.check_device(db, user, device_id)
     if device.vendor not in ('mikrotik', 'mikrotik_switch', 'mikrotik_ccr'):
         raise HTTPException(422, 'Select a MikroTik device to edit RouterOS settings.')
-    config, _ = profiles.selected_configuration(db, user, data.profile_id)
+    config, _ = login_configuration(db, user, data)
+    if data.connection is not None:
+        # Save over the connection that logged in; RouterOS settings never go over SSH.
+        if data.connection.transport == 'airos_ssh':
+            raise HTTPException(409, 'Reconnect to the device and try again.')
+        config = {**config, **data.connection.model_dump(exclude={'ssh_fingerprint'}), 'verify_tls': True}
+    elif config.get('transport') not in ('web', 'routeros', 'routeros_tls'):
+        raise HTTPException(409, 'Reconnect to the device and try again.')
     try:
         lock = api.cache.lock('online-device-change:' + device.ip_address, timeout=60, blocking_timeout=0)
         if not lock.acquire(blocking=False):

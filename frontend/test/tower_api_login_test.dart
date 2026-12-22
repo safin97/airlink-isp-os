@@ -44,6 +44,9 @@ void main() {
           if (request.url.path.endsWith('/login-profiles')) {
             return profiles.future;
           }
+          if (request.url.path.endsWith('/device-access')) {
+            return http.Response('{}', 200);
+          }
           expect(request.url.path, '/api/devices/d/login');
           expect(jsonDecode(request.body), {'profile_id': 'p'});
           requests++;
@@ -64,11 +67,13 @@ void main() {
       expect(find.text('Connecting and reading device details…'), findsNothing);
       profiles.complete(http.Response(jsonEncode([profile]), 200));
       await tester.pumpAndSettle();
+      // Like Online users: saved logins are tried automatically by default.
+      expect(find.text('Automatic — try saved logins'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
             .onPressed,
-        isNull,
+        isNotNull,
       );
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
@@ -115,7 +120,7 @@ void main() {
   );
 
   testWidgets(
-    'Manager with no granted logins has guidance and cannot create or connect',
+    'Manager with no granted logins gets a temporary login and cannot create profiles',
     (tester) async {
       final api =
           Api(client: MockClient((request) async => http.Response('[]', 200)))
@@ -133,17 +138,16 @@ void main() {
       expect(find.text('No saved logins available'), findsOneWidget);
       expect(
         find.text(
-          'Ask the owner to share a Towers API login with your account.',
+          'Enter a username and password below, or ask the owner to share a Towers API login with your account.',
         ),
         findsOneWidget,
       );
       expect(find.text('Add saved login'), findsNothing);
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
-            .onPressed,
-        isNull,
-      );
+      expect(find.byKey(const ValueKey('device-password')), findsOneWidget);
+      await tester.ensureVisible(find.text('Connect'));
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the device username and password.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -158,6 +162,9 @@ void main() {
       var reads = 0;
       final api = Api(
         client: MockClient((request) async {
+          if (request.url.path.endsWith('/device-access')) {
+            return http.Response('{}', 200);
+          }
           expect(request.url.path, '/api/devices/d/login-profiles');
           reads++;
           if (reads == 1) {
@@ -192,14 +199,10 @@ void main() {
       await tester.tap(find.text('Reload logins'));
       await tester.pumpAndSettle();
       expect(find.text('No saved logins available'), findsOneWidget);
-      expect(find.text('Device username'), findsNothing);
+      // The unshared profile is gone; only a temporary login is left.
+      expect(find.text('MikroTik API-SSL'), findsNothing);
+      expect(find.byKey(const ValueKey('device-password')), findsOneWidget);
       expect(find.text('Add saved login'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
-            .onPressed,
-        isNull,
-      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -274,4 +277,135 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+    'Temporary login sends no address and opens the device with ping',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bodies = <String, Map>{};
+      final api = Api(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/login-profiles')) return http.Response('[]', 200);
+          if (path.endsWith('/device-access')) return http.Response('{}', 200);
+          bodies[path] = jsonDecode(request.body) as Map;
+          if (path == '/api/devices/d/login') {
+            return http.Response(
+              jsonEncode({
+                'vendor': 'Ubiquiti',
+                'wireless': [],
+                'ethernet': [],
+                'connection': {'transport': 'web', 'protocol': 'https'},
+              }),
+              200,
+            );
+          }
+          expect(path, '/api/devices/d/ping');
+          return http.Response(
+            jsonEncode({'host': '8.8.8.8', 'sent': 4, 'received': 4}),
+            200,
+          );
+        }),
+      )..user = {'role': 'owner'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OnlineDeviceDialog(
+            api: api,
+            row: const {
+              'username': 'Roof radio',
+              'ip_address': '192.0.2.1',
+              'vendor': 'ubiquiti_ac',
+            },
+            towerDeviceId: 'd',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ubiquiti airMAX AC'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('device-username')),
+        'ubnt',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('device-password')),
+        'test-device-password',
+      );
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      final login = bodies['/api/devices/d/login']!;
+      expect(login.containsKey('ip_address'), isFalse);
+      expect(login.containsKey('username'), isFalse);
+      expect(login['login']['username'], 'ubnt');
+      expect(login['login']['password'], 'test-device-password');
+      expect(login['login']['transport'], 'auto');
+      await tester.ensureVisible(find.byKey(const ValueKey('device-ping-run')));
+      await tester.tap(find.byKey(const ValueKey('device-ping-run')));
+      await tester.pumpAndSettle();
+      final ping = bodies['/api/devices/d/ping']!;
+      expect(ping['host'], '8.8.8.8');
+      expect(ping['vendor'], 'Ubiquiti');
+      expect(ping['login']['username'], 'ubnt');
+      expect(ping.containsKey('ip_address'), isFalse);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Saved Device login can be chosen for a tower device', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final logins = <Map>[];
+    final api = Api(
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/login-profiles')) {
+          return http.Response(jsonEncode([profile]), 200);
+        }
+        if (path.endsWith('/device-access')) {
+          return http.Response(
+            jsonEncode({
+              'enabled': true,
+              'api_username': 'admin',
+              'has_api_password': true,
+            }),
+            200,
+          );
+        }
+        logins.add(jsonDecode(request.body) as Map);
+        return http.Response(
+          jsonEncode({'detail': 'Device login rejected.'}),
+          502,
+        );
+      }),
+    )..user = {'role': 'owner'};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OnlineDeviceDialog(api: api, row: device, towerDeviceId: 'd'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Automatic tries the saved Device login first, then each profile.
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(logins, [
+      {'use_online_login': true},
+      {'profile_id': 'p'},
+    ]);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved Device login').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(logins.last, {'use_online_login': true});
+    expect(logins, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+  });
 }

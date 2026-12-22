@@ -155,3 +155,129 @@ def test_native_failure_does_not_expose_device_response(client, owner, monkeypat
     monkeypatch.setattr(online_device, 'collect', AsyncMock(side_effect=(APIError if failure == 'native' else EOFError)('private-device-message')))
     result = client.post('/api/devices/'+did+'/login', headers=owner, json={'profile_id':pid})
     assert result.status_code == 502 and 'private-device-message' not in result.text
+
+
+FINGER = 'SHA256:' + 'A' * 43
+
+
+def edit_vendor(client, owner, did, tid, vendor):
+    client.put('/api/devices/'+did, headers=owner, json={
+        'tower_id': tid, 'name': 'Radio', 'ip_address': '192.0.2.1', 'vendor': vendor}).raise_for_status()
+
+
+def test_tower_temporary_login_uses_online_user_detection_for_ubiquiti(client, owner, monkeypatch):
+    tid = tower(client, owner)
+    did = device(client, owner, tid)
+    edit_vendor(client, owner, did, tid, 'ubiquiti_ac')
+    collect = AsyncMock(return_value={'vendor': 'Ubiquiti', 'ethernet': [], 'wireless': [],
+                                      'connection': {'transport': 'airos_ssh'}})
+    monkeypatch.setattr(online_device, 'collect', collect)
+    body = {'login': {'username': 'ubnt', 'password': 'private-temporary-password', 'transport': 'auto',
+                      'protocol': 'both', 'verify_tls': True}, 'ssh_fingerprint': FINGER}
+    result = client.post('/api/devices/'+did+'/login', headers=owner, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()['credential_source'] == 'Temporary login'
+    assert 'private-temporary-password' not in result.text
+    address, config = collect.call_args.args
+    assert address == '192.0.2.1'
+    assert config['transport'] == 'auto' and config['ssh_fingerprint'] == FINGER
+    assert config['allow_self_signed_airos'] is True and config['verify_tls'] is True
+    assert config['tower_panel'] is False
+    assert config['api_username'] == 'ubnt' and config['api_password'] == 'private-temporary-password'
+
+
+def test_tower_login_needs_exactly_one_source(client, owner, monkeypatch):
+    did = device(client, owner, tower(client, owner))
+    pid = client.post(PATH, headers=owner, json=BODY).json()['id']
+    collect = AsyncMock()
+    monkeypatch.setattr(online_device, 'collect', collect)
+    login = {'username': 'admin', 'password': 'private-temporary-password'}
+    for body in ({}, {'profile_id': pid, 'login': login}, {'profile_id': pid, 'use_online_login': True}):
+        response = client.post('/api/devices/'+did+'/login', headers=owner, json=body)
+        assert response.status_code == 422 and 'private-temporary-password' not in response.text
+    assert collect.call_count == 0
+
+
+def test_tower_login_with_saved_device_login(client, owner, monkeypatch):
+    from airlink import customer_probes
+    mid, manager = user(client, owner, 'manager')
+    did = device(client, owner, tower(client, owner, manager=mid))
+    saved = {'enabled': True, 'api_username': 'admin', 'api_password': 'private-saved-password', 'allow_http': False}
+    monkeypatch.setattr(customer_probes, 'configuration', lambda db, user: saved)
+    collect = AsyncMock(return_value={'vendor': 'MikroTik', 'ethernet': [], 'wireless': []})
+    monkeypatch.setattr(online_device, 'collect', collect)
+    result = client.post('/api/devices/'+did+'/login', headers=owner, json={'use_online_login': True})
+    assert result.status_code == 200, result.text
+    assert result.json()['credential_source'] == 'Device login'
+    assert 'private-saved-password' not in result.text
+    config = collect.call_args.args[1]
+    assert config['transport'] == 'auto' and config['protocol'] == 'https'
+    assert config['api_password'] == 'private-saved-password'
+    # The saved Device login is its own permission; tower access alone is not enough.
+    client.put('/api/users/'+mid+'/sections', headers=owner,
+               json={'sections': ['towers'], 'editable_sections': [], 'deletable_sections': []}).raise_for_status()
+    denied = client.post('/api/devices/'+did+'/login', headers=manager, json={'use_online_login': True})
+    assert denied.status_code == 403
+    client.put('/api/users/'+mid+'/sections', headers=owner, json={
+        'sections': ['towers', 'customer_device_access'], 'editable_sections': [],
+        'deletable_sections': []}).raise_for_status()
+    assert client.post('/api/devices/'+did+'/login', headers=manager, json={'use_online_login': True}).status_code == 200
+    saved['enabled'] = False
+    assert client.post('/api/devices/'+did+'/login', headers=owner, json={'use_online_login': True}).status_code == 409
+
+
+def test_tower_ping_runs_on_inventory_address(client, owner, monkeypatch):
+    from airlink import device_ping
+    mid, manager = user(client, owner, 'manager')
+    tid = tower(client, owner, manager=mid)
+    did = device(client, owner, tid)
+    outside = device(client, owner, tower(client, owner, 'Outside'), '192.0.2.2')
+    pid = client.post(PATH, headers=owner, json={**BODY, 'manager_ids': [mid]}).json()['id']
+    client.put('/api/users/'+mid+'/sections', headers=owner,
+               json={'sections': ['towers'], 'editable_sections': [], 'deletable_sections': []}).raise_for_status()
+    seen = []
+    def airos(address, config, host):
+        seen.append((address, config, host))
+        return {'host': host, 'sent': 4, 'received': 4}
+    monkeypatch.setattr(device_ping, 'airos', airos)
+    body = {'profile_id': pid, 'host': '8.8.8.8', 'vendor': 'Ubiquiti', 'ssh_fingerprint': FINGER,
+            'connection': {'transport': 'airos_ssh', 'protocol': 'https'}}
+    result = client.post('/api/devices/'+did+'/ping', headers=manager, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()['received'] == 4 and BODY['password'] not in result.text
+    address, config, host = seen[0]
+    assert (address, host) == ('192.0.2.1', '8.8.8.8')
+    assert config['ssh_fingerprint'] == FINGER and config['api_password'] == BODY['password']
+    assert client.post('/api/devices/'+did+'/ping', headers=manager, json={**body, 'host': 'bad host;'}).status_code == 422
+    assert client.post('/api/devices/'+did+'/ping', headers=manager, json={
+        **body, 'connection': {'transport': 'routeros'}}).status_code == 409
+    assert client.post('/api/devices/'+outside+'/ping', headers=manager, json=body).status_code == 404
+    assert client.post('/api/devices/'+did+'/ping', headers=manager, json={**body, 'ip_address': '192.0.2.9'}).status_code == 422
+    assert len(seen) == 1
+    _, viewer = user(client, owner, 'viewer')
+    assert client.post('/api/devices/'+did+'/ping', headers=viewer, json=body).status_code == 403
+
+
+def test_tower_settings_save_uses_the_connection_that_logged_in(client, owner, monkeypatch):
+    from airlink import tower_routeros
+    tid = tower(client, owner)
+    did = device(client, owner, tid)
+    edit_vendor(client, owner, did, tid, 'mikrotik')
+    seen = []
+    async def save(address, config, change):
+        seen.append((address, config))
+        return {'status': 'accepted'}
+    monkeypatch.setattr(tower_routeros, 'save', save)
+    change = {'resource': 'identity', 'previous': {'name': 'Old'}, 'changes': {'name': 'New'}}
+    login = {'username': 'admin', 'password': 'private-temporary-password', 'transport': 'auto'}
+    result = client.put('/api/devices/'+did+'/settings', headers=owner, json={
+        **change, 'login': login, 'connection': {'transport': 'routeros_tls'}})
+    assert result.status_code == 200, result.text
+    address, config = seen[0]
+    assert address == '192.0.2.1' and config['transport'] == 'routeros_tls'
+    assert config['api_password'] == 'private-temporary-password' and config['verify_tls'] is True
+    # A temporary login that never resolved a connection cannot write.
+    assert client.put('/api/devices/'+did+'/settings', headers=owner, json={**change, 'login': login}).status_code == 409
+    assert client.put('/api/devices/'+did+'/settings', headers=owner, json={
+        **change, 'login': login, 'connection': {'transport': 'airos_ssh'}}).status_code == 409
+    assert len(seen) == 1

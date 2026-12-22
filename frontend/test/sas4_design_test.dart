@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:airlink_isp_os/api.dart';
 import 'package:airlink_isp_os/main.dart';
+import 'package:airlink_isp_os/sas4_dashboard_tiles.dart';
 import 'package:airlink_isp_os/sas4_design.dart';
 import 'package:airlink_isp_os/sas4_clients.dart';
 import 'package:airlink_isp_os/sas4_user_details.dart';
@@ -244,7 +245,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(Sas4Tabs), findsNothing);
-        expect(find.byType(Sas4Metric), findsNWidgets(7));
+        expect(find.byType(Sas4DashboardTile), findsNWidgets(7));
         expect(tester.takeException(), isNull);
         if (const bool.fromEnvironment('SAS4_CAPTURE') &&
             direction == TextDirection.ltr) {
@@ -290,7 +291,7 @@ void main() {
           );
           expect(find.byType(Sas4Tabs), findsNothing);
           await openIspSection('Dashboard');
-          expect(find.byType(Sas4Metric), findsNWidgets(7));
+          expect(find.byType(Sas4DashboardTile), findsNWidgets(7));
         }
         if (width < 1050) {
           await tester.tap(find.byIcon(Icons.menu));
@@ -379,7 +380,7 @@ void main() {
         expect(tester.takeException(), isNull);
         if (screen == 'dashboard') {
           expect(find.byType(Sas4Panel), findsNothing);
-          expect(find.byType(Sas4Metric), findsNWidgets(7));
+          expect(find.byType(Sas4DashboardTile), findsNWidgets(7));
           expect(find.text('Account overview'), findsNothing);
           expect(find.text('From AirLink'), findsNothing);
           expect(find.text('Your AirLink account'), findsNothing);

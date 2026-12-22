@@ -21,15 +21,25 @@ def certificate_rejected(error):
 def pinned_context():
     pinned = {}
 
+    def check(connection):
+        certificate = connection.getpeercert(True)
+        if not certificate:
+            raise ssl.SSLError('Device did not present a certificate')
+        fingerprint = hashlib.sha256(certificate).hexdigest()
+        if pinned.setdefault('sha256', fingerprint) != fingerprint:
+            raise ssl.SSLError('Device certificate changed during login')
+
+    # httpx's sync client uses blocking sockets and async clients use memory
+    # objects; both must run the check.
+    class PinnedSocket(ssl.SSLSocket):
+        def do_handshake(self, *args, **kwargs):
+            super().do_handshake(*args, **kwargs)
+            check(self)
+
     class PinnedObject(ssl.SSLObject):
         def do_handshake(self):
             super().do_handshake()
-            certificate = self.getpeercert(True)
-            if not certificate:
-                raise ssl.SSLError('Device did not present a certificate')
-            fingerprint = hashlib.sha256(certificate).hexdigest()
-            if pinned.setdefault('sha256', fingerprint) != fingerprint:
-                raise ssl.SSLError('Device certificate changed during login')
+            check(self)
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -40,5 +50,6 @@ def pinned_context():
         context.set_ciphers('DEFAULT:@SECLEVEL=1')
     except ssl.SSLError:
         pass  # LibreSSL has no security levels.
+    context.sslsocket_class = PinnedSocket
     context.sslobject_class = PinnedObject
     return context

@@ -10,20 +10,33 @@ import 'api.dart';
 import 'device_ip_link.dart';
 import 'online_device_dialog.dart';
 import 'section_access.dart';
+import 'sas4_dashboard_tiles.dart';
 import 'sas4_user_details.dart';
 import 'sas4_recharge.dart';
 import 'sas4_export.dart';
+
+/// User lists that can be opened from a dashboard tile.
+enum IspUserFilter {
+  active('Active users'),
+  expired('Expired users'),
+  expiring('About to expire');
+
+  const IspUserFilter(this.label);
+  final String label;
+}
 
 class Sas4Clients extends StatefulWidget {
   final Api api;
   final bool showDashboard;
   final bool showOnline;
-  final ValueChanged<int>? onNavigate;
+  final IspUserFilter? userFilter;
+  final void Function(int section, {IspUserFilter? filter})? onNavigate;
   const Sas4Clients({
     super.key,
     required this.api,
     this.showDashboard = true,
     this.showOnline = false,
+    this.userFilter,
     this.onNavigate,
   });
   @override
@@ -46,6 +59,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
   bool onlineOnly = false;
   int usersPerPage = 10;
   String currentSearch = '';
+  IspUserFilter? get userFilter => onlineOnly ? null : widget.userFilter;
   bool get canConnect =>
       widget.api.user?['role'] == 'owner' ||
       usesSectionPermissions(widget.api.user ?? {});
@@ -118,7 +132,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     try {
       final path = viewingDashboard
           ? '/integrations/sas4/dashboard'
-          : '/integrations/sas4/${onlineOnly ? 'online' : 'clients'}?page=$page&search=${Uri.encodeQueryComponent(currentSearch)}${onlineOnly ? '&count=$usersPerPage' : ''}';
+          : '/integrations/sas4/${onlineOnly ? 'online' : 'clients'}?page=$page&search=${Uri.encodeQueryComponent(currentSearch)}${onlineOnly ? '&count=$usersPerPage' : ''}${userFilter == null ? '' : '&status=${userFilter!.name}'}';
       final data = Map<String, dynamic>.from(await widget.api.request(path));
       if (!mounted || version != requestVersion) return;
       final previous = viewingDashboard ? dashboard : result;
@@ -223,51 +237,13 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     }
   }
 
-  Widget dashboardCards() {
-    const cards = [
-      ('Total users', 'total_users', Icons.people_outline, Color(0xff168ac0)),
-      (
-        'Active users',
-        'active_users',
-        Icons.verified_user_outlined,
-        Color(0xff27934a),
-      ),
-      ('Online users', 'online_users', Icons.wifi, Color(0xff0085a3)),
-      (
-        'Expired users',
-        'expired_users',
-        Icons.event_busy_outlined,
-        Color(0xffd33d43),
-      ),
-      ('About to expire', 'about_to_expire', Icons.schedule, Color(0xffbb7100)),
-      (
-        'Balance',
-        'balance',
-        Icons.account_balance_wallet_outlined,
-        Color(0xff7053a0),
-      ),
-      (
-        'Reward points',
-        'reward_points',
-        Icons.stars_outlined,
-        Color(0xff526c78),
-      ),
-    ];
-    return Sas4SummaryGrid(
-      children: [
-        for (final card in cards)
-          Sas4Metric(
-            label: card.$1,
-            value: dashboard?[card.$2] == null ? '—' : '${dashboard![card.$2]}',
-            icon: card.$3,
-            color: card.$4,
-            note: dashboard?[card.$2] == null
-                ? (busy ? 'Loading…' : 'Unavailable')
-                : '',
-          ),
-      ],
-    );
-  }
+  void openTile(String field) => switch (field) {
+    'online_users' => widget.onNavigate!(2),
+    'active_users' => widget.onNavigate!(1, filter: IspUserFilter.active),
+    'expired_users' => widget.onNavigate!(1, filter: IspUserFilter.expired),
+    'about_to_expire' => widget.onNavigate!(1, filter: IspUserFilter.expiring),
+    _ => widget.onNavigate!(1),
+  };
 
   Widget pageSummary(List<dynamic> rows) => Sas4SummaryLine(
     items: [
@@ -335,6 +311,13 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (userFilter != null && widget.onNavigate != null)
+            OutlinedButton.icon(
+              key: const ValueKey('show-all-isp-users'),
+              onPressed: () => widget.onNavigate!(1),
+              icon: const Icon(Icons.close, size: 18),
+              label: const AppText('Show all users'),
+            ),
           if (!onlineOnly && canExportIspUsers(widget.api.user ?? {}))
             TextButton.icon(
               onPressed: busy ? null : exportUsers,
@@ -683,7 +666,11 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
             const Text(
               'AirLink is temporarily unavailable. Showing the last collected dashboard.',
             ),
-          dashboardCards(),
+          Sas4DashboardTiles(
+            data: dashboard,
+            busy: busy,
+            onOpen: widget.onNavigate == null ? null : openTile,
+          ),
           for (final warning in (dashboard?['warnings'] as List? ?? []))
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -897,7 +884,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           ? 'Dashboard'
           : onlineOnly
           ? 'Online users'
-          : 'Users list',
+          : userFilter?.label ?? 'Users list',
       icon: viewingDashboard
           ? Icons.dashboard_outlined
           : onlineOnly

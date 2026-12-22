@@ -64,6 +64,10 @@ void main() {
               }
             case '/api/devices/d/login-profiles':
               result = profiles;
+            case '/api/integrations/sas4/device-access':
+              // The saved Device login is offered too; nothing is saved here.
+              expect(request.method, 'GET');
+              return http.Response('{}', 200);
             case '/api/devices/d/settings':
               expect(request.method, 'PUT');
               final body = Map<String, dynamic>.from(jsonDecode(request.body));
@@ -188,16 +192,11 @@ void main() {
       await tester.tap(find.byTooltip('Login via API'));
       await tester.pumpAndSettle();
       expect(logins, isEmpty);
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
-            .onPressed,
-        isNull,
-      );
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
-      expect(find.text('Temporary username and password'), findsNothing);
-      expect(find.text('Automatic — try saved logins'), findsNothing);
+      // Same choices as Online users device login.
+      expect(find.text('Temporary username and password'), findsWidgets);
+      expect(find.text('Automatic — try saved logins'), findsWidgets);
       await tester.tap(find.text('Roof API — reader').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Connect'));

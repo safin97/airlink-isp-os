@@ -35,7 +35,7 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
   int? loginErrorStatus;
   bool showDetails = false;
   List<dynamic> profiles = [];
-  late String profileId = widget.towerDeviceId == null ? 'auto' : '';
+  String profileId = 'auto';
   bool get towerLogin => widget.towerDeviceId != null;
   String? resolvedProfileId, attemptLabel;
   bool hasDefaultLogin = false;
@@ -81,7 +81,9 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
   Future<Map<String, dynamic>> pingFromDevice(String host) async {
     final known = fingerprint ?? data?['connection']?['ssh_fingerprint'];
     Future<dynamic> send(String? key) => widget.api.request(
-      '/integrations/sas4/online-device/ping',
+      towerLogin
+          ? '/devices/${Uri.encodeComponent(widget.towerDeviceId!)}/ping'
+          : '/integrations/sas4/online-device/ping',
       method: 'POST',
       body: {
         ...payload(),
@@ -117,12 +119,14 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
         ? 'manual'
         : candidate ?? resolvedProfileId;
     if (selected == null) throw StateError('Connect to a device first.');
-    if (towerLogin) return {'profile_id': selected};
     return {
-      'username': '${widget.row['username']}',
-      'ip_address': '${widget.row['ip_address']}',
-      if (widget.row['session_id'] != null)
-        'session_id': '${widget.row['session_id']}',
+      // Tower devices: the server takes the address from inventory.
+      if (!towerLogin) ...{
+        'username': '${widget.row['username']}',
+        'ip_address': '${widget.row['ip_address']}',
+        if (widget.row['session_id'] != null)
+          'session_id': '${widget.row['session_id']}',
+      },
       if (fingerprint != null) 'ssh_fingerprint': fingerprint,
       if (selected == 'online') 'use_online_login': true,
       if (selected != 'manual' && selected != 'online') 'profile_id': selected,
@@ -197,7 +201,11 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
       await widget.api.request(
         '/devices/${Uri.encodeComponent(widget.towerDeviceId!)}/settings',
         method: 'PUT',
-        body: {...payload(), ...change},
+        body: {
+          ...payload(),
+          if (data?['connection'] != null) 'connection': data!['connection'],
+          ...change,
+        },
       );
       if (!mounted) return;
       await load();
@@ -246,17 +254,28 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
                   ? '/devices/${Uri.encodeComponent(widget.towerDeviceId!)}/login-profiles'
                   : deviceLoginProfilesPath,
             );
-      final defaults = towerLogin || !canReadSaved('customer_device_access')
-          ? <String, dynamic>{}
-          : await widget.api.request('/integrations/sas4/device-access');
+      Map defaults = const {};
+      if (canReadSaved('customer_device_access')) {
+        try {
+          final saved = await widget.api.request(
+            '/integrations/sas4/device-access',
+          );
+          if (saved is Map) defaults = saved;
+        } on ApiException catch (e) {
+          // Tower users may lack ISP Card; the saved Device login is then not offered.
+          if (!towerLogin) rethrow;
+          if (e.status != 403 && e.status != 404) rethrow;
+        }
+      }
       if (mounted) {
         setState(() {
           profiles = (result as List)
               .where((p) => p['enabled'] == true)
               .toList();
           profilesLoaded = true;
-          if (towerLogin && !profiles.any((p) => p['id'] == profileId)) {
-            profileId = '';
+          if (!['auto', 'online', 'manual'].contains(profileId) &&
+              !profiles.any((p) => '${p['id']}' == profileId)) {
+            profileId = 'auto'; // The chosen saved login was removed or unshared.
           }
           hasDefaultLogin =
               defaults['enabled'] != false &&
@@ -267,6 +286,14 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
               !canReadSaved('device_login') &&
               !canReadSaved('customer_device_access')) {
             profileId = 'manual';
+          }
+          if (towerLogin) {
+            // No saved login to try: offer the temporary login straight away.
+            if (profileId == 'auto' && profiles.isEmpty && !hasDefaultLogin) {
+              profileId = 'manual';
+            } else if (profileId == 'online' && !hasDefaultLogin) {
+              profileId = 'auto';
+            }
           }
         });
       }
@@ -343,10 +370,6 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
 
   Future<void> load({bool quiet = false}) async {
     if (fetching || (quiet && (busy || data == null || mustReload))) return;
-    if (towerLogin && profileId.isEmpty) {
-      setState(() => error = 'Choose a saved login from Towers API.');
-      return;
-    }
     if (profileId == 'manual' &&
         (loginUsername.text.trim().isEmpty || loginPassword.text.isEmpty)) {
       setState(() => error = 'Enter the device username and password.');
@@ -708,9 +731,7 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
             onClose: busy ? null : () => Navigator.pop(context),
             onSettings: () => setState(() => showDetails = !showDetails),
             details: connectedDetails(),
-            onPing: towerLogin || data!['connection'] == null
-                ? null
-                : pingFromDevice,
+            onPing: data!['connection'] == null ? null : pingFromDevice,
           )
         : towerLogin
         ? TowerApiLogin(
@@ -722,6 +743,10 @@ class _OnlineDeviceDialogState extends State<OnlineDeviceDialog> {
             profilesLoaded: profilesLoaded,
             owner: canEditSection(widget.api.user ?? {}, 'towers_api'),
             canEdit: canEditSection(widget.api.user ?? {}, 'towers'),
+            hasDefaultLogin: hasDefaultLogin,
+            username: loginUsername,
+            password: loginPassword,
+            onCredentialsChanged: resetConnection,
             error: error,
             errorStatus: loginErrorStatus,
             onSelect: (id) {

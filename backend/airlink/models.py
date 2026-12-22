@@ -789,3 +789,20 @@ class TTLockBridgeJob(Base):
     claim_hash = Column(String(64), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class TradingAccount(Base):
+    """The owner's single MT5 account, reached through a Windows bridge. Secrets are encrypted."""
+    __tablename__ = 'trading_account'
+    id = Column(Integer, primary_key=True)
+    bridge_url = Column(String(255), nullable=False)
+    bridge_fingerprint = Column(String(64), nullable=False)
+    encrypted_bridge_key = Column(Text, nullable=False)
+    mt5_login = Column(BigInteger, nullable=False)
+    mt5_server = Column(String(128), nullable=False)
+    encrypted_mt5_password = Column(Text, nullable=False)
+    allow_real = Column(Boolean, nullable=False, default=False)
+    bot_enabled = Column(Boolean, nullable=False, default=False)
+    config = Column(JSON, nullable=False)
+    state = Column(JSON, nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)

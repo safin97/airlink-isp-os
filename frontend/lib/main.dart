@@ -17,6 +17,7 @@ import 'noc_screen.dart';
 import 'tower_discovery.dart';
 import 'network_map.dart';
 import 'sas4_clients.dart';
+import 'trading.dart';
 import 'sas4_design.dart';
 import 'sas4_connection.dart';
 import 'sas4_reports.dart';
@@ -379,6 +380,7 @@ const pages = [
   'Towers API',
   'Deye Solar',
   'TTLock',
+  'Trading',
 ];
 const icons = [
   Icons.space_dashboard_outlined,
@@ -400,6 +402,7 @@ const icons = [
   Icons.key_outlined,
   Icons.solar_power_outlined,
   Icons.lock_outline,
+  Icons.candlestick_chart_outlined,
 ];
 
 class Operations extends StatefulWidget {
@@ -418,6 +421,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   bool ispDashboard = true;
   bool ispReports = false;
   bool ispOnline = false;
+  IspUserFilter? ispUserFilter;
   bool nocExpanded = false;
   void Function()? stopFullscreen;
   bool mapExpanded = false;
@@ -459,7 +463,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       owner ||
       (usesSectionPermissions(api.user!) &&
           hasSection(api.user!, 'software_updates'));
-  bool canPage(int index) => owner
+  bool canPage(int index) => pages[index] == 'Trading'
+      ? owner // Trading is never delegated through access roles.
+      : owner
       ? hasSection(
           api.user!,
           ownerSections.entries
@@ -767,6 +773,21 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     });
   }
 
+  /// Same access as Online users device login: tower scope plus a manager role or access role.
+  bool get canTowerDeviceLogin =>
+      owner ||
+      role == 'manager' ||
+      api.user?['access_policy_configured'] == true;
+
+  void openTowerDeviceLogin(Map row) => showDialog<void>(
+    context: context,
+    builder: (_) => OnlineDeviceDialog(
+      api: api,
+      towerDeviceId: row['id'],
+      row: {...Map<String, dynamic>.from(row), 'username': row['name']},
+    ),
+  );
+
   void openTowerDevices(String id) {
     if (!hasSection(api.user!, 'towers')) return;
     if (nocExpanded) unawaited(fullscreen.leaveFullscreen());
@@ -786,7 +807,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       ? 'Dashboard'
       : ispOnline
       ? 'Online users'
-      : 'Users list';
+      : ispUserFilter?.label ?? 'Users list';
 
   Widget navigation() => Theme(
     data: ispWorkspace ? Sas4Style.navigationTheme() : Theme.of(context),
@@ -1245,6 +1266,13 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
         return TTLockPage(api: api);
       case 'Deye Solar':
         return DeyeSolar(api: api);
+      case 'Trading':
+        return owner
+            ? TradingPage(api: api)
+            : notice(
+                'Owner access required',
+                'Only the owner can use Trading.',
+              );
       default:
         return settings();
     }
@@ -2229,7 +2257,12 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                           ),
                           deviceReading(row, 'uptime_seconds'),
                           deviceDowntime(row),
-                          DeviceIpLink(row['ip_address']),
+                          DeviceIpLink(
+                            row['ip_address'],
+                            onLogin: canTowerDeviceLogin
+                                ? () => openTowerDeviceLogin(row)
+                                : null,
+                          ),
                           deviceStatus(row),
                           row['vendor_label'] ?? row['vendor'],
                         ],
@@ -2287,25 +2320,11 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                     ),
                                   ),
                                 if (resource == 'devices' &&
-                                    [
-                                      'mikrotik',
-                                      'mikrotik_switch',
-                                      'mikrotik_ccr',
-                                    ].contains(row['vendor']) &&
-                                    (owner ||
-                                        role == 'manager' ||
-                                        api.user?['access_policy_configured'] ==
-                                            true))
+                                    canTowerDeviceLogin)
                                   IconButton(
+                                    key: ValueKey('tower-login-${row['id']}'),
                                     tooltip: 'Login via API',
-                                    onPressed: () => showDialog<void>(
-                                      context: context,
-                                      builder: (_) => OnlineDeviceDialog(
-                                        api: api,
-                                        towerDeviceId: row['id'],
-                                        row: {...row, 'username': row['name']},
-                                      ),
-                                    ),
+                                    onPressed: () => openTowerDeviceLogin(row),
                                     icon: const Icon(Icons.login, size: 19),
                                   ),
                                 if (resource == 'devices' &&
@@ -3217,7 +3236,8 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       ? 2
       : 1;
 
-  void selectIspSection(int index) => setState(() {
+  void selectIspSection(int index, {IspUserFilter? filter}) => setState(() {
+    ispUserFilter = index == 1 ? filter : null;
     ispReports = index == 3;
     ispDashboard = index == 0;
     ispOnline = index == 2;
@@ -3231,10 +3251,13 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
           Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
         else
           Sas4Clients(
-            key: ValueKey('$accountRevision-$ispDashboard-$ispOnline'),
+            key: ValueKey(
+              '$accountRevision-$ispDashboard-$ispOnline-${ispUserFilter?.name}',
+            ),
             api: api,
             showDashboard: ispDashboard,
             showOnline: ispOnline,
+            userFilter: ispUserFilter,
             onNavigate: selectIspSection,
           ),
       ],

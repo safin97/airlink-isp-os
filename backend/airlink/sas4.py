@@ -165,12 +165,19 @@ def online_record(row):
             'nas': nas.get('shortname') if isinstance(nas, dict) else None}
 
 
-def fetch_clients(connection, password, page=1, search='', count=7, transport=None, online=False):
+# AirLink's own user-list filter codes. 'expiring' also lists users who expire
+# today, which AirLink leaves out of its dashboard 'expiring_soon' count.
+USER_STATUS_FILTERS = {'active': 1, 'expired': 2, 'expiring': 4}
+
+
+def fetch_clients(connection, password, page=1, search='', count=7, transport=None, online=False, status=None):
     route = 'index/online' if online else 'index/user'
+    query = {'page': page, 'count': count, 'sortBy': 'username', 'direction': 'asc', 'search': search}
+    if status is not None:
+        query['status'] = USER_STATUS_FILTERS[status]
     with sas4_session(connection, password, transport) as (client, headers):
         result = response_json(client.post(DEFAULT_SERVER + API_PATH + route, headers=headers,
-            json=wire_payload({'page': page, 'count': count, 'sortBy': 'username',
-                               'direction': 'asc', 'search': search})))
+            json=wire_payload(query)))
     rows = result.get('data')
     if not isinstance(rows, list) or len(rows) > 500:
         raise SAS4Error('AirLink returned an unexpected client list.')
@@ -321,13 +328,14 @@ def save_connection(data: ConnectionInput, user=Depends(sas4_access), db=Depends
 
 @router.get('/clients')
 def get_clients(page: int = Query(1, ge=1, le=1000000), search: str = Query('', max_length=200),
+                status: Optional[Literal['active', 'expired', 'expiring']] = Query(None),
                 user=Depends(sas4_access), db=Depends(get_db)):
     connection = db.get(SAS4UserConnection, user.id)
     if not connection:
         raise HTTPException(409, 'Configure the AirLink connection first')
     try:
         password = cipher().decrypt(connection.encrypted_password.encode()).decode()
-        return fetch_clients(connection, password, page, search)
+        return fetch_clients(connection, password, page, search, **({'status': status} if status else {}))
     except InvalidToken as exc:
         raise HTTPException(503, 'AirLink credentials cannot be decrypted. Save the password again.') from exc
     except SAS4Error as exc:

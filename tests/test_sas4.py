@@ -98,6 +98,31 @@ def test_invalid_connection_urls(url):
         sas4.ConnectionInput(**{**SETTINGS, 'server_url': url})
 
 
+@pytest.mark.parametrize('status,code', [('active', 1), ('expired', 2), ('expiring', 4)])
+def test_user_status_filter_is_sent_to_airlink(status, code, monkeypatch):
+    monkeypatch.setattr(sas4, 'wire_payload', lambda payload: {'payload': json.dumps(payload)})
+    def transport(request):
+        if request.url.path.endswith('/login'):
+            return httpx.Response(200, json={'token': 'test-token'})
+        assert json.loads(json.loads(request.content)['payload']) == {
+            'page': 2, 'count': 7, 'sortBy': 'username', 'direction': 'asc', 'search': 'Ali', 'status': code}
+        return httpx.Response(200, json={'current_page': 2, 'per_page': 7, 'total': 8, 'data': []})
+    result = sas4.fetch_clients(SimpleNamespace(**SETTINGS), SETTINGS['password'], page=2, search='Ali',
+                                status=status, transport=httpx.MockTransport(transport))
+    assert result['total'] == 8
+
+
+def test_clients_endpoint_accepts_only_known_status_filters(client, owner, monkeypatch):
+    assert client.put('/api/integrations/sas4', headers=owner, json=SETTINGS).status_code == 200
+    seen = []
+    monkeypatch.setattr(sas4, 'fetch_clients', lambda *args, **kwargs: seen.append(kwargs) or {'clients': []})
+    url = '/api/integrations/sas4/clients'
+    assert client.get(url + '?status=expiring', headers=owner).status_code == 200
+    assert client.get(url, headers=owner).status_code == 200
+    assert client.get(url + '?status=everyone', headers=owner).status_code == 422
+    assert seen == [{'status': 'expiring'}, {}]
+
+
 def test_client_status_does_not_infer_online():
     assert sas4.client_record({'username': 'a', 'status': {'status': True}})['online'] is None
     assert sas4.client_record({'username': 'a', 'enabled': 0, 'online_status': 0})['status'] == 'disabled'

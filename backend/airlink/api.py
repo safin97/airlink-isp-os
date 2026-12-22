@@ -25,7 +25,7 @@ from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
 from . import system_terminal, remote_ssh, service_controls, performance_settings, sas4_sessions
-from . import analytics_cache
+from . import analytics_cache, trading
 from . import sas4_export
 from .models import DeviceTelemetrySnapshot
 from .customer_probes import service as customer_probe_service
@@ -59,6 +59,7 @@ async def lifespan(app):
         customer_collector_service.start()
         system_stats_service.start()
         deye_monitor_service.start()
+        trading.service.start()
     try:
         yield
     finally:
@@ -70,6 +71,7 @@ async def lifespan(app):
             customer_messages.cancel()
             with suppress(asyncio.CancelledError):
                 await customer_messages
+        trading.service.stop()
         deye_monitor_service.stop()
         customer_collector_service.stop()
         registration_username_service.stop()
@@ -108,6 +110,7 @@ app.include_router(client_portal.router)
 app.include_router(client_portal.settings_router)
 app.include_router(access_roles.router)
 app.include_router(system_terminal.router)
+app.include_router(trading.router)
 app.include_router(remote_ssh.router)
 app.include_router(service_controls.router)
 app.include_router(performance_settings.router)

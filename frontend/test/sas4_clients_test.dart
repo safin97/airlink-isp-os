@@ -347,7 +347,7 @@ void main() {
       ]) {
         expect(find.text(label), findsOneWidget);
       }
-      for (final value in ['120', '100', '80', '20', '7', '1250.50', '42']) {
+      for (final value in ['120', '100', '80', '20', '7', '1,250.50', '42']) {
         expect(find.text(value), findsOneWidget);
       }
       final beforeDashboardRefresh = requests

@@ -7,6 +7,9 @@ class TowerApiLogin extends StatelessWidget {
   final List<dynamic> profiles;
   final String profileId;
   final bool busy, loadingProfiles, profilesLoaded, owner, canEdit;
+  final bool hasDefaultLogin;
+  final TextEditingController? username, password;
+  final VoidCallback? onCredentialsChanged;
   final String? error;
   final int? errorStatus;
   final ValueChanged<String> onSelect;
@@ -22,6 +25,10 @@ class TowerApiLogin extends StatelessWidget {
     required this.profilesLoaded,
     required this.owner,
     required this.canEdit,
+    this.hasDefaultLogin = false,
+    this.username,
+    this.password,
+    this.onCredentialsChanged,
     this.error,
     this.errorStatus,
     required this.onSelect,
@@ -31,8 +38,33 @@ class TowerApiLogin extends StatelessWidget {
     this.onAddProfile,
   });
 
-  Map? get selected =>
-      profiles.whereType<Map>().where((p) => p['id'] == profileId).firstOrNull;
+  Map? get selected => profiles
+      .whereType<Map>()
+      .where((p) => '${p['id']}' == profileId)
+      .firstOrNull;
+  bool get manual => profileId == 'manual';
+  bool get canConnect =>
+      selected != null ||
+      manual ||
+      (profileId == 'online' && hasDefaultLogin) ||
+      (profileId == 'auto' && (profiles.isNotEmpty || hasDefaultLogin));
+  static const vendorNames = {
+    'mikrotik': 'MikroTik RouterOS',
+    'mikrotik_switch': 'MikroTik switch',
+    'mikrotik_ccr': 'MikroTik CCR',
+    'ubiquiti': 'Ubiquiti',
+    'ubiquiti_m5': 'Ubiquiti airMAX M5',
+    'ubiquiti_ac': 'Ubiquiti airMAX AC',
+    'ubiquiti_airfiber': 'Ubiquiti airFiber',
+    'mimosa': 'Mimosa',
+    'tenda': 'Tenda',
+    'tplink': 'TP-Link',
+    'ruijie': 'Ruijie',
+    'hikvision': 'Hikvision',
+  };
+  String get vendorName =>
+      vendorNames[device['vendor']] ??
+      '${device['vendor_label'] ?? 'Network device'}';
   String connectionType(Map p) => switch (p['transport']) {
     'routeros' => 'MikroTik API',
     'routeros_tls' => 'MikroTik API-SSL',
@@ -183,9 +215,7 @@ class TowerApiLogin extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
-            device['vendor'] == 'mikrotik_switch'
-                ? 'MikroTik switch'
-                : 'MikroTik RouterOS',
+            vendorName,
             style: const TextStyle(color: Color(0xffc5e8e9), fontSize: 12),
           ),
         ),
@@ -233,7 +263,7 @@ class TowerApiLogin extends StatelessWidget {
   Widget form(BuildContext context, bool compact) {
     final scheme = Theme.of(context).colorScheme;
     final profile = selected;
-    final ready = !busy && profilesLoaded && profile != null;
+    final ready = !busy && profilesLoaded && canConnect;
     return Padding(
       padding: EdgeInsets.all(compact ? 22 : 32),
       child: Column(
@@ -256,7 +286,7 @@ class TowerApiLogin extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Select a saved login to open the device manager.',
+                      'Try saved logins automatically, or choose one.',
                       style: TextStyle(
                         color: scheme.onSurfaceVariant,
                         height: 1.5,
@@ -278,7 +308,7 @@ class TowerApiLogin extends StatelessWidget {
             const LinearProgressIndicator(),
             const SizedBox(height: 12),
             const Text('Loading saved logins…'),
-          ] else if (profiles.isEmpty && profilesLoaded)
+          ] else if (profiles.isEmpty && !hasDefaultLogin && profilesLoaded) ...[
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -296,15 +326,17 @@ class TowerApiLogin extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     owner
-                        ? 'Add a login for this device to get started.'
-                        : 'Ask the owner to share a Towers API login with your account.',
+                        ? 'Add a saved login, or enter a username and password below.'
+                        : 'Enter a username and password below, or ask the owner to share a Towers API login with your account.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: scheme.onSurfaceVariant),
                   ),
                 ],
               ),
-            )
-          else if (profilesLoaded) ...[
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (!loadingProfiles && profilesLoaded) ...[
             DropdownButtonFormField<String>(
               key: ValueKey('tower-login-profile-$profileId'),
               initialValue: profileId,
@@ -315,10 +347,16 @@ class TowerApiLogin extends StatelessWidget {
                 border: OutlineInputBorder(),
               ),
               items: [
-                const DropdownMenuItem(
-                  value: '',
-                  child: Text('Choose a saved login'),
-                ),
+                if (profiles.isNotEmpty || hasDefaultLogin)
+                  const DropdownMenuItem(
+                    value: 'auto',
+                    child: Text('Automatic — try saved logins'),
+                  ),
+                if (hasDefaultLogin)
+                  const DropdownMenuItem(
+                    value: 'online',
+                    child: Text('Saved Device login'),
+                  ),
                 for (final p in profiles)
                   DropdownMenuItem(
                     value: '${p['id']}',
@@ -327,6 +365,10 @@ class TowerApiLogin extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                const DropdownMenuItem(
+                  value: 'manual',
+                  child: Text('Temporary username and password'),
+                ),
               ],
               onChanged: busy
                   ? null
@@ -387,11 +429,55 @@ class TowerApiLogin extends StatelessWidget {
                   ],
                 ),
               ),
+            ] else if (manual) ...[
+              const SizedBox(height: 16),
+              TextField(
+                key: const ValueKey('device-username'),
+                controller: username,
+                enabled: !busy,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Device username',
+                  prefixIcon: Icon(Icons.person_outline),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => onCredentialsChanged?.call(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('device-password'),
+                controller: password,
+                enabled: !busy,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Device password',
+                  prefixIcon: Icon(Icons.lock_outline),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => onCredentialsChanged?.call(),
+                onSubmitted: (_) {
+                  if (ready) onConnect();
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Temporary login. It is not saved and is cleared when this window closes.',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
             ] else
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  'Choose the account you want to use on this device.',
+                  profileId == 'online'
+                      ? 'Uses the username and password saved in Device login in the sidebar.'
+                      : 'Tries each saved login one by one until the device accepts one.',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 12,
