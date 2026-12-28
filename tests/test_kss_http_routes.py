@@ -1,5 +1,4 @@
 import importlib.util
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,8 +7,9 @@ routes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(routes)
 
 # The public-IP HTTP adapter as installed on 9 December 2026, before KSS.
-ADAPTER = subprocess.run(['git', 'show', 'd3f929d:deployment/examples/public-http/airlink-public-dashboard-http.conf'],
-                         cwd=ROOT, capture_output=True, text=True, check=True).stdout
+ADAPTER = ''.join(line for line in (ROOT / 'deployment/examples/public-http/airlink-public-dashboard-http.conf')
+                  .read_text().splitlines(keepends=True) if 'kss' not in line.lower())
+assert 'location = /airlink {' in ADAPTER
 CLIENT_ROUTES = (ROOT / 'deployment/examples/public-http/airlink-client-public-routes.conf').read_text()
 STOCK = (ROOT / 'deployment/nginx.conf').read_text()
 
