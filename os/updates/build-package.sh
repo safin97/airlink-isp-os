@@ -29,6 +29,8 @@ if [ "$1" = configure ] && [ -f /etc/airlink/installed ]; then
 fi
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   /opt/airlink/venv/bin/python /opt/airlink/deployment/dashboard_https.py
+  # Open KSS pages on custom HTTP sites that only list /airlink; never fails the update.
+  /opt/airlink/venv/bin/python /opt/airlink/deployment/kss_http_routes.py || true
   nginx -t
   systemctl daemon-reload
   systemctl enable airlink-https.service airlink-analytics.service
