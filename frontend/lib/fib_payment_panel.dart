@@ -26,7 +26,10 @@ class FibPaymentPanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('User: $username', style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          '${tr('User')}: $username',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: 16),
         const AppText(
           'FIB Bank',
@@ -40,7 +43,7 @@ class FibPaymentPanel extends StatelessWidget {
         const SizedBox(height: 16),
         if (seconds != null) ...[
           Text(
-            'Time left to pay: ${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}',
+            '${tr('Time left to pay')}: ${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}',
             key: const ValueKey('fib-payment-countdown'),
             style: Theme.of(context).textTheme.titleLarge,
           ),

@@ -1,6 +1,6 @@
 """Owner-only XAUUSD trading through an MT5 terminal on a Windows bridge.
 
-The bot follows one rule, a moving-average cross on closed candles, and obeys
+The bot follows one of the rules in trading_rules on closed candles, and obeys
 fixed safety limits: a stop-loss and take-profit on every trade, a maximum lot
 and number of open trades, a daily loss limit, and demo accounts only until
 the owner turns on real money with their password.
@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from .db import SessionLocal, get_db
 from .models import TradingAccount, audit, now
 from .security import cipher, current_user, verify_password
+from .trading_rules import (RULE_NAMES, RULES, TEST_TIMEFRAMES, backtest, candle_direction, cross,  # noqa: F401
+                            distances, needed, signal, sma, variants)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix='/api/trading', tags=['Trading'])
@@ -30,9 +32,11 @@ TIMEFRAMES = ('M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1')
 TICK_SECONDS = 10
 LOG_SIZE = 100
 SYMBOL = r'^(XAUUSD[A-Za-z0-9._#-]{0,8}|GOLD[A-Za-z0-9._#-]{0,8})$'
-DEFAULT_CONFIG = {'symbol': 'XAUUSD', 'timeframe': 'M15', 'fast': 9, 'slow': 21, 'lot': 0.01,
-                  'max_lot': 0.01, 'max_open': 1, 'stop_loss': 5.0, 'take_profit': 10.0,
+DEFAULT_CONFIG = {'rule': 'cross', 'stops': 'fixed', 'atr_stop': 1.5, 'atr_profit': 2.0, 'symbol': 'XAUUSD', 'timeframe': 'M15', 'fast': 9, 'slow': 21, 'lot': 0.01,
+                  'max_lot': 0.01, 'max_open': 1, 'orders_per_signal': 1, 'stop_loss': 5.0, 'take_profit': 10.0,
                   'daily_loss_limit': 50.0}
+RULE_LOG = {'cross': 'Moving averages crossed', 'trend_cross': 'Moving averages crossed with the trend',
+            'breakout': 'Price broke out of the last 20 candles', 'rsi_pullback': 'RSI pullback in the trend'}
 lock = threading.RLock()
 
 
@@ -131,23 +135,6 @@ def account(row, bridge):
                                   'server': row.mt5_server}, timeout=75)
 
 
-def sma(values, length):
-    return sum(values[-length:]) / length
-
-
-def cross(closes, fast, slow):
-    """'buy' or 'sell' when the fast average crossed the slow one on the last closed candle."""
-    if len(closes) < slow + 1:
-        return None
-    before = sma(closes[:-1], fast) - sma(closes[:-1], slow)
-    after = sma(closes, fast) - sma(closes, slow)
-    if before <= 0 < after:
-        return 'buy'
-    if before >= 0 > after:
-        return 'sell'
-    return None
-
-
 def day_start(moment=None):
     moment = (moment or datetime.now()).astimezone()
     return moment.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -157,6 +144,36 @@ def remember(state, text):
     entry = {'at': now().isoformat(), 'text': text}
     state['log'] = ([entry] + list(state.get('log', [])))[:LOG_SIZE]
     log.info('Trading bot: %s', text)
+
+
+def close_broken_groups(row, bridge, config, state):
+    """When one order of a group has closed, close the rest of that group too."""
+    groups = dict(state.get('groups') or {})
+    if not groups:
+        return
+    positions = bridge.call('/positions', {'symbol': config['symbol']})['positions']
+    open_tickets = {str(p['ticket']) for p in positions if p['magic'] == MAGIC}
+    for key, tickets in list(groups.items()):
+        if not isinstance(tickets, list):  # Unknown older format: forget it, never guess.
+            del groups[key]
+            continue
+        left = [t for t in tickets if t in open_tickets]
+        if left and len(left) == len(tickets):
+            continue
+        failed = []
+        for ticket in left:
+            try:
+                bridge.call('/close', {'login': row.mt5_login, 'ticket': int(ticket), 'magic': MAGIC})
+            except BridgeError:
+                failed.append(ticket)
+        if len(left) > len(failed):
+            remember(state, 'One order of a group closed, so the other %d closed together with it.'
+                     % (len(left) - len(failed)))
+        if failed:
+            groups[key] = failed  # Try these again on the next step.
+        else:
+            del groups[key]
+    state['groups'] = groups
 
 
 def money_allowed(row, info):
@@ -180,13 +197,14 @@ def run_bot(row, bridge):
             state['status'] = 'real_blocked'
             return state
         today = day_start().date().isoformat()
+        close_broken_groups(row, bridge, config, state)
         if state.get('halted_day') == today:
             state['status'] = 'daily_limit'
             return state
         candles = bridge.call('/candles', {'symbol': config['symbol'], 'timeframe': config['timeframe'],
-                                           'count': config['slow'] + 3})['candles']
+                                           'count': needed(config) + 3})['candles']
         closed = candles[:-1]  # The last candle is still forming.
-        if len(closed) < config['slow'] + 1:
+        if len(closed) < needed(config):
             state['status'] = 'waiting'
             return state
         last = closed[-1]['time']
@@ -195,33 +213,67 @@ def run_bot(row, bridge):
             state['last_candle'] = max(last, state.get('last_candle') or 0)
             return state
         state['last_candle'] = last
-        signal = cross([c['close'] for c in closed], config['fast'], config['slow'])
-        if signal is None:
+        every_candle = config.get('rule') == 'every_candle'
+        side = signal(closed, config)
+        if side is None:
             return state
-        remember(state, 'Moving averages crossed: %s signal.' % signal)
+        if not every_candle:
+            remember(state, '%s: %s signal.' % (RULE_LOG.get(config.get('rule'), 'Signal'), side))
+        stop, profit = distances(closed, config)
+        if stop <= 0 or profit <= 0:
+            remember(state, 'Skipped: the candles are too flat to set a stop-loss and take-profit.')
+            return state
         positions = bridge.call('/positions', {'symbol': config['symbol']})['positions']
         mine = [p for p in positions if p['magic'] == MAGIC]
-        for position in [p for p in mine if p['side'] != signal]:
-            bridge.call('/close', {'login': row.mt5_login, 'ticket': position['ticket'], 'magic': MAGIC})
-            remember(state, 'Closed %s trade %s on the opposite signal.' % (position['side'], position['ticket']))
-        mine = [p for p in mine if p['side'] == signal]
+        if not every_candle:
+            # Every-candle trades close only by their own take-profit or stop-loss.
+            for position in [p for p in mine if p['side'] != side]:
+                bridge.call('/close', {'login': row.mt5_login, 'ticket': position['ticket'], 'magic': MAGIC})
+                remember(state, 'Closed %s trade %s on the opposite signal.' % (position['side'], position['ticket']))
+            mine = [p for p in mine if p['side'] == side]
         if today_result(bridge, bridge.call('/positions', {'symbol': config['symbol']})['positions']) <= -config['daily_loss_limit']:
             state['halted_day'], state['status'] = today, 'daily_limit'
             remember(state, 'Daily loss limit reached. No new trades until tomorrow.')
             return state
-        if len(mine) >= config['max_open']:
-            remember(state, 'Skipped: already %d open bot trade(s), the maximum.' % len(mine))
+        count = max(1, int(config.get('orders_per_signal') or 1))
+        if len(mine) + count > config['max_open']:
+            if not every_candle:  # Every candle would repeat this line.
+                remember(state, 'Skipped: %d open bot trade(s); %d more would pass the maximum of %d.'
+                         % (len(mine), count, config['max_open']))
             return state
-        price = bridge.call('/tick', {'symbol': config['symbol']})
         lot = min(config['lot'], config['max_lot'])
-        entry = price['ask'] if signal == 'buy' else price['bid']
-        direction = 1 if signal == 'buy' else -1
-        result = bridge.call('/order', {
-            'login': row.mt5_login, 'symbol': config['symbol'], 'side': signal, 'volume': lot,
-            'sl': entry - direction * config['stop_loss'], 'tp': entry + direction * config['take_profit'],
-            'magic': MAGIC})
-        remember(state, 'Opened %s %.2f lot at about %s with stop-loss and take-profit (order %s).'
-                 % (signal, lot, round(entry, price.get('digits', 2)), result.get('order')))
+        direction = 1 if side == 'buy' else -1
+        orders, failure, entry, digits = [], None, None, 2
+        for _ in range(count):
+            try:
+                # Each order takes its levels from the price at that moment, so a fast market
+                # cannot leave a later order with its take-profit already passed.
+                price = bridge.call('/tick', {'symbol': config['symbol']})
+                digits = int(price.get('digits', 2))
+                entry = price['ask'] if side == 'buy' else price['bid']
+                result = bridge.call('/order', {
+                    'login': row.mt5_login, 'symbol': config['symbol'], 'side': side, 'volume': lot,
+                    'sl': round(entry - direction * stop, digits),
+                    'tp': round(entry + direction * profit, digits), 'magic': MAGIC})
+            except BridgeError as exc:
+                failure = exc
+                break
+            orders.append(str(result.get('order')))
+        if orders:
+            if count > 1:
+                groups = dict(state.get('groups') or {})
+                groups[orders[0]] = orders
+                state['groups'] = groups
+                remember(state, 'Opened %d %s orders of %.2f lot together, each with stop-loss and '
+                         'take-profit; they close together (orders %s).'
+                         % (len(orders), side, lot, ', '.join(orders)))
+            else:
+                remember(state, 'Opened %s %.2f lot at about %s with stop-loss and take-profit (order %s).'
+                         % (side, lot, round(entry, digits), orders[0]))
+        if failure is not None:
+            if orders:
+                remember(state, 'Only %d of %d orders opened.' % (len(orders), count))
+            raise failure
     except BridgeError as exc:
         if state.get('error') != str(exc):
             remember(state, 'Problem: %s' % exc)
@@ -304,6 +356,10 @@ class ConnectionInput(BaseModel):
 
 class BotInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    rule: Literal['cross', 'trend_cross', 'breakout', 'rsi_pullback', 'every_candle'] = 'cross'
+    stops: Literal['fixed', 'atr'] = 'fixed'
+    atr_stop: float = Field(default=1.5, ge=0.2, le=10)
+    atr_profit: float = Field(default=2.0, ge=0.2, le=20)
     symbol: str = Field(pattern=SYMBOL)
     timeframe: Literal['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1']
     fast: int = Field(ge=2, le=200)
@@ -311,6 +367,7 @@ class BotInput(BaseModel):
     lot: float = Field(gt=0, le=100)
     max_lot: float = Field(gt=0, le=100)
     max_open: int = Field(ge=1, le=20)
+    orders_per_signal: int = Field(default=1, ge=1, le=10)
     stop_loss: float = Field(gt=0, le=1000)
     take_profit: float = Field(gt=0, le=2000)
     daily_loss_limit: float = Field(gt=0, le=10 ** 9)
@@ -321,6 +378,8 @@ class BotInput(BaseModel):
             raise ValueError('The fast average must be shorter than the slow average')
         if self.lot > self.max_lot:
             raise ValueError('The lot size cannot be larger than the maximum lot')
+        if self.orders_per_signal > self.max_open:
+            raise ValueError('Orders opened together cannot be more than the maximum open trades')
         return self
 
 
@@ -409,6 +468,32 @@ def overview(user=Depends(trading_owner), db=Depends(get_db)):
         return {**public(row), 'online': False, 'error': str(exc)}
     return {**public(row), 'online': True, 'account': info, 'price': price, 'positions': positions,
             'today_result': result, 'money_allowed': money_allowed(row, info)}
+
+
+@router.post('/backtest')
+def run_backtest(user=Depends(trading_owner), db=Depends(get_db)):
+    """Replay every rule on recent candles from MT5. Reads prices only: it never trades."""
+    row = saved(db)
+    config = {**DEFAULT_CONFIG, **row.config}
+    try:
+        bridge = bridge_for(row)
+        price = bridge.call('/tick', {'symbol': config['symbol']})
+        history = {frame: bridge.call('/candles', {'symbol': config['symbol'], 'timeframe': frame,
+                                                   'count': 1000}, timeout=60)['candles'][:-1]
+                   for frame in TEST_TIMEFRAMES}
+    except BridgeError as exc:
+        raise bridge_failed(exc)
+    spread = max(0.0, float(price['ask']) - float(price['bid']))
+    results = []
+    for frame, candles in history.items():
+        for variant in variants(config):
+            result = backtest(candles, variant, spread)
+            results.append({**result, 'name': RULE_NAMES[variant['rule']], 'settings': {'timeframe': frame, **variant}})
+    # Ten trades or more first: a rule that traded twice proves nothing.
+    results.sort(key=lambda r: (r['trades'] >= 10, r['profit']), reverse=True)
+    audit(db, user, 'trading.backtest')
+    db.commit()
+    return {'spread': round(spread, 2), 'results': results}
 
 
 @router.put('/bot')

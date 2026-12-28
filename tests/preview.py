@@ -8,8 +8,14 @@ import json
 from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--live', action='store_true', help='Use saved AirLink connections and monitor saved devices')
+parser.add_argument('--live-sas4-users', action='store_true',
+                    help='Use real API subscriber lists without enabling device monitoring or automations')
 parser.add_argument('--no-automations', action='store_true',
                     help='Disable background payments, messaging, cloud backups and alert dispatch')
+parser.add_argument('--trading-bot', action='store_true',
+                    help='Run the Trading bot even with --no-automations (it can place real orders)')
+parser.add_argument('--fib-payments', action='store_true',
+                    help='Take real FIB customer payments with the FIB account saved in Payments, even with --no-automations')
 parser.add_argument('--port', type=int, default=18080)
 args = parser.parse_args()
 if not 1024 <= args.port <= 65535:
@@ -49,6 +55,9 @@ if args.live and fib_manager_file.is_file():
     os.environ.setdefault('AIRLINK_FIB_CARD_MANAGER_NAME', fib_manager['name'])
     os.environ.setdefault('AIRLINK_FIB_SHARED_STOCK', 'true' if fib_manager.get('shared_stock') else 'false')
 from airlink import api
+# Real FIB payments only with real subscribers, and only when asked for outside full live mode.
+fib_payments = (args.live and not args.no_automations) or (args.fib_payments and (args.live or args.live_sas4_users))
+api.client_portal.bank_payments_enabled = fib_payments
 from airlink.db import Base,engine,SessionLocal
 from airlink.models import (Role, User, Initialization, SAS4UserConnection,
     now)
@@ -159,12 +168,17 @@ async def preview_lifespan(app):
     twilio_whatsapp_messages = None
     pin_payments = None
     api.system_stats_service.start()
+    if fib_payments and (args.no_automations or not args.live):
+        # Only the FIB checker: it confirms paid orders and recharges the customer.
+        pin_payments = asyncio.create_task(api.payments.payment_worker(saved_pin_only=True))
     if args.live:
         if not args.no_automations:
             pin_payments = asyncio.create_task(api.payments.payment_worker(saved_pin_only=True))
             mega_backups.start()
             customer_messages = asyncio.create_task(api.customer_telegram.worker())
             twilio_whatsapp_messages = asyncio.create_task(api.twilio_whatsapp.worker())
+            api.trading.service.start()
+        elif args.trading_bot:
             api.trading.service.start()
         api.deye_monitor_service.start()
         from monitoring import worker
@@ -193,8 +207,14 @@ async def preview_lifespan(app):
                 await asyncio.sleep(15)
         alert_task = asyncio.create_task(local_alerts())
     print('AirLink local mode: ' + ('LIVE — real AirLink and device monitoring' if args.live else 'DEMO — sample AirLink data'), flush=True)
+    if fib_payments:
+        print('FIB customer payments: ON (real money, using the FIB account saved in Payments)', flush=True)
     if args.no_automations:
-        print('Background payments, messaging, cloud backups, alert dispatch and the trading bot: OFF', flush=True)
+        if args.live and args.trading_bot:
+            print('Background payments, messaging, cloud backups and alert dispatch: OFF. Trading bot: ON', flush=True)
+        else:
+            print(('Other background payments' if fib_payments else 'Background payments')
+                  + ', messaging, cloud backups, alert dispatch and the trading bot: OFF', flush=True)
     try:
         yield
     finally:
@@ -248,6 +268,71 @@ if 'telegram_settings' in inspect(engine).get_table_names() and 'user_id' not in
 Base.metadata.create_all(engine)
 # The local preview retains an existing SQLite database between starts.
 from sqlalchemy import inspect, text
+# Older local ZOS databases predate saved road paths. Preserve stations and accounts.
+zos_line_columns = {column['name'] for column in inspect(engine).get_columns('zos_bus_line')}
+missing_road_columns = {'road_going', 'road_back', 'return_stations'} - zos_line_columns
+if missing_road_columns:
+    import sqlite3
+    backup_path = ROOT / '.local' / ('before-zos-roads-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    with engine.begin() as connection:
+        for column in sorted(missing_road_columns):
+            connection.execute(text(f'ALTER TABLE zos_bus_line ADD COLUMN {column} JSON'))
+if 'bus_id' not in {column['name'] for column in inspect(engine).get_columns('zos_staff')}:
+    import sqlite3
+    import importlib.util
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    backup_path = ROOT / '.local' / ('before-zos-bus-accounts-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    spec = importlib.util.spec_from_file_location('zos_bus_accounts_migration', ROOT / 'database/versions/a4c6e8f0b2d3_zos_bus_driver_accounts.py')
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+if 'road_route' not in {column['name'] for column in inspect(engine).get_columns('zos_order')}:
+    import sqlite3
+    backup_path = ROOT / '.local' / ('before-zos-trip-roads-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    with engine.begin() as connection:
+        connection.execute(text('ALTER TABLE zos_order ADD COLUMN road_route JSON'))
+if not {'fare', 'fare_currency'} <= {column['name'] for column in inspect(engine).get_columns('zos_bus_line')}:
+    import sqlite3
+    import importlib.util
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    backup_path = ROOT / '.local' / ('before-zos-bus-fares-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    spec = importlib.util.spec_from_file_location('zos_bus_fares_migration', ROOT / 'database/versions/c6e8a0b2d4f5_zos_bus_fares.py')
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+if 'vehicle_model_id' not in {column['name'] for column in inspect(engine).get_columns('zos_driver')}:
+    import sqlite3
+    import importlib.util
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    backup_path = ROOT / '.local' / ('before-zos-vehicles-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    spec = importlib.util.spec_from_file_location('zos_vehicles_migration', ROOT / 'database/versions/d7f9b1c3e5a6_zos_vehicles.py')
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
 if 'profile_id' not in {column['name'] for column in inspect(engine).get_columns('saved_recharge_cards')}:
     with engine.begin() as connection:
         connection.execute(text('ALTER TABLE saved_recharge_cards ADD COLUMN profile_id INTEGER'))
@@ -333,7 +418,11 @@ DEMO_ONLINE_USER = {
     'mac_address': '02:00:00:00:05:AC', 'nas': 'Preview NAS',
 }
 
+live_fetch_clients = sas4.fetch_clients
+
 def preview_fetch_clients(connection, password, page=1, search='', count=7, transport=None, online=False, status=None):
+    if args.live_sas4_users and not online:
+        return live_fetch_clients(connection, password, page=page, search=search, count=count, transport=transport, online=False, status=status)
     matches = not search or search.casefold() in DEMO_ONLINE_USER['username'].casefold()
     rows = [dict(DEMO_ONLINE_USER)] if matches and status in (None, 'active') else []
     return {'clients': rows, 'total': len(rows), 'page': page, 'per_page': count,

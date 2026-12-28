@@ -24,6 +24,9 @@ COOKIE = 'airlink_client'
 HTTP_COOKIE = 'airlink_client_http'
 UCP_PATH = '/user/api/index.php/api/'
 PHONE_SESSION_PREFIX = 'airlink-phone-session-v1:'
+# Production runs its payment worker; the local preview explicitly disables
+# customer bank checkout when its payment processing is stopped.
+bank_payments_enabled = True
 
 
 class PortalSettingsInput(BaseModel):
@@ -450,6 +453,21 @@ def logout(request: Request, response: Response, db=Depends(get_db)):
     return {'ok': True}
 
 
+def customer_balance(record):
+    # Only the signed-in subscriber's balance, never the merchant's funds.
+    try:
+        value = record.get('balance')
+        if value is None or isinstance(value, bool):
+            return None
+        from decimal import Decimal, InvalidOperation
+        amount = Decimal(str(value))
+        if not amount.is_finite() or abs(amount) > Decimal('1000000000'):
+            return None
+        return str(amount)
+    except (ValueError, TypeError, InvalidOperation):
+        return None
+
+
 def account_data(context, db):
     _, actor, session, record, can_recharge = context
     connection, password = sas4.local_user_connection(db, actor)
@@ -457,9 +475,10 @@ def account_data(context, db):
     methods = payments.payment_methods(actor, db)
     return {'username': session.username, 'profile': quote.get('profile'), 'expiration': quote.get('expiration'),
             'first_name': record.get('firstname'), 'last_name': record.get('lastname'), 'phone': record.get('phone'),
-            'recharge_cost': quote.get('customer_price'), 'currency': quote.get('currency'),
+            'balance': customer_balance(record), 'recharge_cost': quote.get('customer_price'), 'currency': quote.get('currency'),
             'can_recharge': can_recharge and quote['methods'].get('card') is True,
-            'fib_configured': any(row['provider'] == 'fib' and row['configured'] for row in methods),
+            'bank_payments_available': bank_payments_enabled,
+            'fib_configured': bank_payments_enabled and any(row['provider'] == 'fib' and row['configured'] for row in methods),
             'transaction_id': quote['transaction_id'], 'profile_id': quote['profile_id'],
             'payments': payments.user_payments(session.customer_id, actor, db)}
 
@@ -545,6 +564,21 @@ def fib_quote(package_profile_id: Optional[int] = Query(default=None, ge=1), con
     return payments.radius_card_quote(context[2].customer_id, context[1], db)
 
 
+@router.get('/packages')
+def public_packages(request: Request, db=Depends(get_db)):
+    """Published retail prices only; no subscriber data, stock IDs or PINs."""
+    from .fib_stock import catalog
+    rate(request, 'catalog')
+    _, actor = configured(db)
+    connection, password = sas4.local_user_connection(db, actor)
+    try:
+        result = catalog(connection, password, actor, db)
+        return {'items': [{key: row.get(key) for key in ('name', 'price_iqd', 'stock_status')}
+                          for row in result['items']], 'currency': result.get('currency')}
+    except (sas4.SAS4Error, sas4.httpx.HTTPError):
+        raise HTTPException(502, 'Packages could not be loaded. Please try again.') from None
+
+
 @router.get('/cards')
 def cards_catalog(request: Request, context=Depends(current), db=Depends(get_db)):
     from .fib_stock import catalog
@@ -572,6 +606,8 @@ class FibCheckout(BaseModel):
 @router.post('/payments')
 def checkout(data: FibCheckout, request: Request, context=Depends(current), db=Depends(get_db)):
     write_access(request, context)
+    if not bank_payments_enabled:
+        raise HTTPException(503, 'FIB payments are temporarily unavailable. You can recharge with a PIN.')
     payment = payments.PaymentInput(provider='fib', **data.model_dump(exclude={'package_profile_id'}))
     if data.package_profile_id is not None:
         return payments.begin_customer_payment(context[2].customer_id, payment, context[1], db, package_profile_id=data.package_profile_id)

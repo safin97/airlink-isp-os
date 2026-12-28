@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, BigInteger, Float, Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Text, UniqueConstraint, CheckConstraint, Index
+from sqlalchemy import Column, String, Integer, BigInteger, Float, Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Text, LargeBinary, UniqueConstraint, CheckConstraint, Index
 from .db import Base
 
 
@@ -806,3 +806,201 @@ class TradingAccount(Base):
     config = Column(JSON, nullable=False)
     state = Column(JSON, nullable=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosDriver(Base):
+    """A ZOS taxi driver. Location is the last GPS point the driver app sent."""
+    __tablename__ = 'zos_driver'
+    id = Column(String(36), primary_key=True, default=uid)
+    name = Column(String(80), nullable=False)
+    phone = Column(String(24), nullable=False, unique=True)
+    email = Column(String(254), nullable=True, unique=True)  # Gmail, when the driver signed up with one
+    car = Column(String(80), nullable=False)
+    plate = Column(String(24), nullable=False)
+    vehicle_model_id = Column(String(120), nullable=True, index=True)
+    vehicle_color = Column(String(7), nullable=True)
+    vehicle_color_name = Column(String(32), nullable=True)
+    vehicle_snapshot = Column(JSON, nullable=True)
+    status = Column(String(12), nullable=False, default='pending')  # pending, active, refused, stopped
+    password_hash = Column(Text, nullable=False)
+    must_change_password = Column(Boolean, nullable=False, default=False)
+    on_duty = Column(Boolean, nullable=False, default=False)
+    lat = Column(Float, nullable=True)
+    lng = Column(Float, nullable=True)
+    heading = Column(Float, nullable=True)
+    speed = Column(Float, nullable=True)
+    located_at = Column(DateTime(timezone=True), nullable=True)
+    # What the owner lets this driver do: customer_phone, refuse.
+    permissions = Column(JSON, nullable=False, default=lambda: ['customer_phone', 'refuse'])
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosCustomer(Base):
+    """A customer. Signs in with phone or Gmail address + password, or with the Gmail button.
+    Without a phone, the phone is asked once after the first sign-in."""
+    __tablename__ = 'zos_customer'
+    id = Column(String(36), primary_key=True, default=uid)
+    name = Column(String(80), nullable=False)
+    phone = Column(String(24), nullable=True, unique=True)
+    password_hash = Column(Text, nullable=True)
+    email = Column(String(254), nullable=True, unique=True)
+    google_sub = Column(String(255), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosStaff(Base):
+    """A ZOS login: office staff or a driver assigned to one bus. Separate from AirLink accounts."""
+    __tablename__ = 'zos_staff'
+    id = Column(String(36), primary_key=True, default=uid)
+    username = Column(String(32), nullable=False, unique=True)
+    name = Column(String(80), nullable=False)
+    password_hash = Column(Text, nullable=False)
+    role = Column(String(10), nullable=False)  # owner, manager, viewer, bus_driver
+    bus_id = Column(String(36), ForeignKey('zos_bus.id', name='fk_zos_staff_bus_id', ondelete='SET NULL'), nullable=True)
+    permissions = Column(JSON, nullable=False, default=list)
+    status = Column(String(10), nullable=False, default='active')  # active, stopped
+    must_change_password = Column(Boolean, nullable=False, default=False)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosEmailCode(Base):
+    """A customer or driver Gmail sign-up waiting for the code sent to that Gmail."""
+    __tablename__ = 'zos_email_code'
+    kind = Column(String(10), primary_key=True)  # customer, driver
+    email = Column(String(254), primary_key=True)
+    name = Column(String(80), nullable=False)
+    password_hash = Column(Text, nullable=False)
+    extra = Column(JSON, nullable=True)  # a driver's phone, car and plate
+    code_digest = Column(String(64), nullable=False)
+    tries = Column(Integer, nullable=False, default=0)
+    sent_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ZosSetting(Base):
+    __tablename__ = 'zos_setting'
+    key = Column(String(40), primary_key=True)
+    value = Column(Text, nullable=True)
+
+
+class ZosSession(Base):
+    """Sign-in of ZOS staff, a driver or a customer. Only a hash of the token is kept."""
+    __tablename__ = 'zos_session'
+    digest = Column(String(64), primary_key=True)
+    kind = Column(String(10), nullable=False)  # staff, driver, customer
+    subject_id = Column(String(36), nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosPrice(Base):
+    __tablename__ = 'zos_price'
+    id = Column(Integer, primary_key=True)
+    start_price = Column(Integer, nullable=False)
+    per_km = Column(Integer, nullable=False)
+    minimum = Column(Integer, nullable=False)
+    currency = Column(String(8), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosBusLine(Base):
+    """A bus line: stations in order. Buses go from the first to the final station, then come back."""
+    __tablename__ = 'zos_bus_line'
+    id = Column(Integer, primary_key=True)
+    name = Column(String(80), nullable=False, unique=True)
+    fare = Column(Integer, nullable=True)  # per passenger, either direction; None means not set
+    fare_currency = Column(String(8), nullable=False, default='IQD', server_default='IQD')
+    stations = Column(JSON, nullable=False, default=list)  # [{name, lat, lng}], first to final
+    return_stations = Column(JSON, nullable=True)  # None keeps the legacy reverse-going route.
+    # The road path from the road service, as [[lat, lng], ...]; None draws straight lines.
+    road_going = Column(JSON, nullable=True)
+    road_back = Column(JSON, nullable=True)
+    status = Column(String(10), nullable=False, default='active')  # active, stopped
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosBus(Base):
+    """A bus. It works on one line only, going and coming back."""
+    __tablename__ = 'zos_bus'
+    id = Column(String(36), primary_key=True, default=uid)
+    number = Column(String(24), nullable=False, unique=True)
+    plate = Column(String(24), nullable=False)
+    driver_name = Column(String(80), nullable=True)
+    driver_phone = Column(String(24), nullable=True)
+    line_id = Column(Integer, ForeignKey('zos_bus_line.id', ondelete='SET NULL'), nullable=True, index=True)
+    status = Column(String(10), nullable=False, default='active')  # active, stopped
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    # The bus GPS link: the bus driver's phone sends the bus position with it.
+    gps_digest = Column(String(64), nullable=True, unique=True)
+    gps_key = Column(Text, nullable=True)  # the link key, encrypted, so the office can show it again
+    lat = Column(Float, nullable=True)
+    lng = Column(Float, nullable=True)
+    heading = Column(Float, nullable=True)
+    direction = Column(String(8), nullable=False, default='going')  # going (to the final station) or back
+    located_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ZosOrder(Base):
+    __tablename__ = 'zos_order'
+    id = Column(Integer, primary_key=True)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='SET NULL'), nullable=True, index=True)
+    customer_name = Column(String(80), nullable=False)
+    customer_phone = Column(String(24), nullable=False)
+    pickup_name = Column(String(120), nullable=False)
+    pickup_lat = Column(Float, nullable=False)
+    pickup_lng = Column(Float, nullable=False)
+    destination_name = Column(String(120), nullable=False)
+    destination_lat = Column(Float, nullable=False)
+    destination_lng = Column(Float, nullable=False)
+    road_route = Column(JSON, nullable=True)  # chosen road path, distance, duration and preference
+    km = Column(Float, nullable=False)
+    price = Column(Integer, nullable=False)
+    currency = Column(String(8), nullable=False)
+    # new -> sent (to a driver) -> accepted -> picked_up -> done; or cancelled
+    status = Column(String(12), nullable=False, default='new', index=True)
+    driver_id = Column(String(36), ForeignKey('zos_driver.id', ondelete='SET NULL'), nullable=True, index=True)
+    refused_by = Column(JSON, nullable=False, default=list)
+    rating = Column(Integer, nullable=True)  # 1 to 5 stars from the customer after the trip.
+    rating_comment = Column(String(300), nullable=True)
+    rated_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosAdvertisement(Base):
+    __tablename__ = 'zos_advertisement'
+    id = Column(String(36), primary_key=True, default=uid)
+    content = Column(JSON, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False)
+    claims_verified = Column(Boolean, nullable=False, default=False)
+    verification_note = Column(Text, nullable=False, default='')
+    starts_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    version = Column(Integer, nullable=False, default=1)
+    updated_by = Column(String(36), ForeignKey('zos_staff.id', ondelete='SET NULL'), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosAirLinkPackage(Base):
+    """A monthly AirLink internet package card on the public AirLink Company page."""
+    __tablename__ = 'zos_airlink_package'
+    id = Column(String(36), primary_key=True, default=uid)
+    content = Column(JSON, nullable=False)  # name, description, benefits, colour, icon, featured badge
+    price_iqd = Column(Integer, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False)
+    sort = Column(Integer, nullable=False, default=0)
+    version = Column(Integer, nullable=False, default=1)
+    updated_by = Column(String(36), ForeignKey('zos_staff.id', ondelete='SET NULL'), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class ZosAdvertisementAsset(Base):
+    __tablename__ = 'zos_advertisement_asset'
+    id = Column(String(36), primary_key=True, default=uid)
+    data = Column(LargeBinary, nullable=False)
+    mime = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)

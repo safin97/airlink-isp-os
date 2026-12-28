@@ -7,12 +7,25 @@ const clientBlue = Color(0xff3478ff);
 Color get clientCyan => themeColor(0xff56e5ff, 0xff006c9c);
 Color get clientMuted => themeColor(0xffa9bdd3, 0xff52677c);
 
-Color clientColor(int dark, int light) => themeColor(dark, light);
+Color clientColor(int dark, int light, {BuildContext? context}) =>
+    context == null
+    ? themeColor(dark, light)
+    : Color(Theme.of(context).brightness == Brightness.light ? light : dark);
+Color clientMutedFor(BuildContext context) =>
+    clientColor(0xffa9bdd3, 0xff52677c, context: context);
+Color clientCyanFor(BuildContext context) =>
+    clientColor(0xff56e5ff, 0xff006c9c, context: context);
+Color clientNavyFor(BuildContext context) =>
+    clientColor(0xff061322, 0xfff1f6fc, context: context);
 
-ThemeData clientDashboardTheme() {
-  final brightness = appThemeMode.value == ThemeMode.light
+ThemeData clientDashboardTheme({Brightness? brightness}) {
+  brightness ??= appThemeMode.value == ThemeMode.light
       ? Brightness.light
       : Brightness.dark;
+  Color clientColor(int dark, int light) =>
+      Color(brightness == Brightness.light ? light : dark);
+  final clientCyan = clientColor(0xff56e5ff, 0xff006c9c);
+  final clientNavy = clientColor(0xff061322, 0xfff1f6fc);
   final scheme =
       ColorScheme.fromSeed(
         seedColor: clientBlue,
@@ -114,11 +127,13 @@ class ClientGlass extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              clientColor(0xe51a3551, 0xfaffffff),
-              clientColor(0xe50b2035, 0xf2eaf3fc),
+              clientColor(0xe51a3551, 0xfaffffff, context: context),
+              clientColor(0xe50b2035, 0xf2eaf3fc, context: context),
             ],
           ),
-          border: Border.all(color: clientColor(0xff294b68, 0xffcfdfed)),
+          border: Border.all(
+            color: clientColor(0xff294b68, 0xffcfdfed, context: context),
+          ),
         ),
         child: child,
       ),

@@ -1,5 +1,8 @@
+import 'workspace_words.dart';
+
 // UI copy: English key → Kurdish Badini (Arabic script), Arabic.
 const translations = <String, List<String>>{
+  ...workspaceWords,
   "Your SAS4 account can only recharge the current package for this subscriber.":
       [
         "هەژمارا تە یا SAS4 تەنێ دشێت پاکێجا نوکە یا ڤی بەشداربووی پڕ بکەت.",

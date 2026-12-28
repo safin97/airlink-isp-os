@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'sas4_user_actions.dart';
 
 import 'api.dart';
 import 'device_ip_link.dart';
@@ -52,6 +55,13 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
   bool viewingUser = false;
   int requestVersion = 0;
   bool configured = false;
+  Map<String, dynamic> actions = {};
+  List<String> bulkActions = [];
+  final selectedUsers = <int>{};
+  String? actionsError;
+  bool actionsLoading = false;
+  bool get canSelect => !onlineOnly && bulkActions.isNotEmpty;
+
   String? error;
   Map<String, dynamic>? result;
   Map<String, dynamic>? dashboard;
@@ -104,7 +114,10 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
       setState(() {
         configured = data['configured'] == true;
       });
-      if (configured) await fetch();
+      if (configured) {
+        if (!viewingDashboard && !onlineOnly) unawaited(loadActions());
+        await fetch();
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -128,6 +141,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         error = null;
       });
     }
+    if (!quiet) selectedUsers.clear();
     if (newSearch) currentSearch = search.text.trim();
     try {
       final path = viewingDashboard
@@ -169,6 +183,113 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     }
   }
 
+  Future<void> loadActions() async {
+    if (actionsLoading) return;
+    setState(() => actionsLoading = true);
+    try {
+      final data = await widget.api.request('/integrations/sas4/user-actions');
+      if (!mounted) return;
+      setState(() {
+        actions = Map<String, dynamic>.from(data['actions'] as Map);
+        bulkActions = List<String>.from(data['bulk_actions'] as List);
+        actionsError = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          actions = {};
+          bulkActions = [];
+          actionsError = 'User actions could not be loaded.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => actionsLoading = false);
+    }
+  }
+
+  void selectUser(int id, bool selected) {
+    setState(() {
+      if (selected && selectedUsers.length < 50) {
+        selectedUsers.add(id);
+      } else {
+        selectedUsers.remove(id);
+      }
+    });
+  }
+
+  Future<void> performAction(
+    String action, {
+    Map<String, dynamic>? row,
+    List<int>? ids,
+  }) async {
+    if (viewingUser) return;
+    if (action == 'view' ||
+        action == 'edit' ||
+        action == 'recharge' ||
+        action == 'activate' && ids == null ||
+        action == 'extend') {
+      await openUser(
+        row!,
+        recharge: ['recharge', 'activate', 'extend'].contains(action),
+        edit: action == 'edit',
+        initialMethod: action == 'extend'
+            ? 'extend'
+            : action == 'activate'
+            ? 'credit'
+            : null,
+      );
+      return;
+    }
+    final id = int.tryParse('${row?['id']}');
+    if (action == 'edit_new_tab') {
+      if (id == null) return;
+      if (kIsWeb) {
+        final opened = await launchUrl(
+          Uri.base.replace(
+            path: '/airlink',
+            queryParameters: {'isp_user': '$id'},
+            fragment: '',
+          ),
+          webOnlyWindowName: '_blank',
+        );
+        if (!opened && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: AppText('Allow pop-ups to open the user in a new tab.'),
+            ),
+          );
+        }
+      } else {
+        await openUser(row!, edit: true);
+      }
+      return;
+    }
+    if (action != 'create' && ids == null && (id == null || id < 1)) return;
+    viewingUser = true;
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => Sas4UserActionDialog(
+          api: widget.api,
+          action: action,
+          userIds: ids ?? (id == null ? [] : [id]),
+        ),
+      );
+      if (!mounted) return;
+      if (saved == true) {
+        setState(selectedUsers.clear);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: AppText('User action completed.')),
+        );
+      }
+      unawaited(fetch(page: result?['page'] as int? ?? 1, quiet: true));
+      unawaited(loadActions());
+    } finally {
+      viewingUser = false;
+    }
+  }
+
   Future<void> openDevice(dynamic row) async {
     if (viewingUser || !canLoginOnlineDevice(widget.api.user ?? {})) return;
     viewingUser = true;
@@ -186,7 +307,12 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     }
   }
 
-  Future<void> openUser(dynamic row, {bool recharge = false}) async {
+  Future<void> openUser(
+    dynamic row, {
+    bool recharge = false,
+    bool edit = false,
+    String? initialMethod,
+  }) async {
     if (viewingUser ||
         (recharge && !canEditSection(widget.api.user ?? {}, 'isp_card'))) {
       return;
@@ -209,19 +335,29 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           ? await showDialog<bool>(
               context: context,
               barrierDismissible: false,
-              builder: (_) => Sas4Recharge(api: widget.api, userId: id!),
+              builder: (_) => Sas4Recharge(
+                api: widget.api,
+                userId: id!,
+                initialMethod: initialMethod,
+              ),
             )
           : await Navigator.of(context).push<bool>(
               MaterialPageRoute(
                 builder: (_) => Sas4Theme(
-                  child: Sas4UserDetails(api: widget.api, userId: id!),
+                  child: Sas4UserDetails(
+                    api: widget.api,
+                    userId: id!,
+                    startEditing: edit,
+                  ),
                 ),
               ),
             );
       if (mounted) {
         if (recharge && saved == true) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: AppText('Card recharged successfully.')),
+            const SnackBar(
+              content: AppText('Subscription updated successfully.'),
+            ),
           );
         }
         fetch(page: result?['page'] as int? ?? 1, quiet: true);
@@ -311,6 +447,42 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (!onlineOnly && actions['create'] == true)
+            FilledButton.icon(
+              onPressed: busy || viewingUser
+                  ? null
+                  : () => performAction('create'),
+              icon: const Icon(Icons.person_add_outlined, size: 18),
+              label: const AppText('Add user'),
+            ),
+          if (canSelect && selectedUsers.isNotEmpty) ...[
+            Text('${selectedUsers.length} selected'),
+            PopupMenuButton<String>(
+              tooltip: tr('Actions for selected users'),
+              onSelected: (action) =>
+                  performAction(action, ids: selectedUsers.toList()..sort()),
+              itemBuilder: (_) => [
+                for (final action in bulkActions)
+                  PopupMenuItem(
+                    value: action,
+                    child: AppText(userActionLabels[action]!),
+                  ),
+              ],
+              icon: const Icon(Icons.more_horiz),
+            ),
+            TextButton(
+              onPressed: () => setState(selectedUsers.clear),
+              child: const AppText('Clear selection'),
+            ),
+          ],
+          if (!onlineOnly && actionsLoading)
+            const Text('Loading user actions…'),
+          if (!onlineOnly && actionsError != null)
+            TextButton.icon(
+              onPressed: loadActions,
+              icon: const Icon(Icons.refresh),
+              label: AppText('$actionsError Retry'),
+            ),
           if (userFilter != null && widget.onNavigate != null)
             OutlinedButton.icon(
               key: const ValueKey('show-all-isp-users'),
@@ -361,7 +533,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
     enabled:
         (int.tryParse('${row['id']}') ?? 0) > 0 ||
         (row['username']?.toString().isNotEmpty ?? false),
-    onSelected: (action) => openUser(row, recharge: action == 'recharge'),
+    onSelected: (action) => performAction(action, row: row),
     itemBuilder: (_) => [
       PopupMenuItem(
         value: 'recharge',
@@ -375,7 +547,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
         ),
       ),
       const PopupMenuItem(
-        value: 'profile',
+        value: 'view',
         child: Row(
           children: [
             Icon(Icons.person_outline, size: 18),
@@ -384,6 +556,10 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           ],
         ),
       ),
+      if (!onlineOnly)
+        for (final entry in userActionLabels.entries)
+          if (entry.key != 'create' && actions[entry.key] == true)
+            PopupMenuItem(value: entry.key, child: AppText(entry.value)),
     ],
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -429,7 +605,18 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              subscriberMenu(row),
+              Row(
+                children: [
+                  if (canSelect && int.tryParse('${row['id']}') != null)
+                    Checkbox(
+                      value: selectedUsers.contains(int.parse('${row['id']}')),
+                      semanticLabel: 'Select ${row['username']}',
+                      onChanged: (value) =>
+                          selectUser(int.parse('${row['id']}'), value == true),
+                    ),
+                  Expanded(child: subscriberMenu(row)),
+                ],
+              ),
               const SizedBox(height: 12),
               if (!onlineOnly) ...[
                 detail(
@@ -718,7 +905,7 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                     )
                   : Sas4Table(
                       child: DataTable(
-                        showCheckboxColumn: false,
+                        showCheckboxColumn: canSelect,
                         headingRowHeight: 42,
                         dataRowMinHeight: 64,
                         dataRowMaxHeight: 64,
@@ -752,6 +939,17 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
                         rows: rows
                             .map(
                               (row) => DataRow(
+                                selected: selectedUsers.contains(
+                                  int.tryParse('${row['id']}'),
+                                ),
+                                onSelectChanged:
+                                    canSelect &&
+                                        int.tryParse('${row['id']}') != null
+                                    ? (value) => selectUser(
+                                        int.parse('${row['id']}'),
+                                        value == true,
+                                      )
+                                    : null,
                                 cells: [
                                   DataCell(
                                     SizedBox(
@@ -893,7 +1091,14 @@ class _Sas4ClientsState extends State<Sas4Clients> with LanguageRebuild {
       actions: [
         IconButton(
           tooltip: tr(viewingDashboard ? 'Refresh' : 'Refresh users'),
-          onPressed: busy || !configured ? null : () => fetch(page: page),
+          onPressed: busy || !configured
+              ? null
+              : () {
+                  if (!onlineOnly && !viewingDashboard) {
+                    unawaited(loadActions());
+                  }
+                  fetch(page: page);
+                },
           icon: const Icon(Icons.refresh),
         ),
       ],

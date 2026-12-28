@@ -1,0 +1,20 @@
+name: zos
+description: ZOS (Zakho One Services) taxi section for AirLink OS. Kept apart so it can change without touching the rest of the OS.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.2.0
+  latlong2: ^0.9.1
+  http: ^1.4.0
+  web: ^1.1.1
+  file_picker: ^13.6.3
+  webview_flutter: ^4.14.1
+  geolocator: ^14.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0

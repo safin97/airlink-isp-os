@@ -3,7 +3,12 @@ import 'app_language.dart';
 
 class ClientSlideToPay extends StatefulWidget {
   final VoidCallback? onConfirmed;
-  const ClientSlideToPay({super.key, this.onConfirmed});
+  final String label;
+  const ClientSlideToPay({
+    super.key,
+    this.onConfirmed,
+    this.label = 'Slide to the right to pay',
+  });
 
   @override
   State<ClientSlideToPay> createState() => _ClientSlideToPayState();
@@ -100,7 +105,7 @@ class _ClientSlideToPayState extends State<ClientSlideToPay> {
                     child: Padding(
                       padding: const EdgeInsets.only(left: 56, right: 12),
                       child: AppText(
-                        'Slide to the right to pay',
+                        widget.label,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,

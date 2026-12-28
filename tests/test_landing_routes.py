@@ -19,3 +19,20 @@ def test_dashboard_route_does_not_replace_api_authentication(client):
     response = client.get('/api/client/account')
     assert response.status_code == 503
     assert response.headers['content-type'].startswith('application/json')
+
+
+def test_zos_address_serves_the_dashboard(client, tmp_path, monkeypatch):
+    for path in ('/KSS', '/kss', '/KSS/office', '/kss/office', '/KSS/customer', '/kss/customer', '/KSS/customer/zos', '/kss/customer/zos', '/KSS/driver', '/kss/driver', '/KSS/bus', '/kss/bus', '/KSS/airlink-company', '/kss/airlink-company', '/KSS/customer/airlink-company', '/kss/customer/airlink-company'):
+        response = client.get(path, follow_redirects=False)
+        # The page itself, or 503 where this checkout has no web build: never a redirect or the API.
+        assert response.status_code in (200, 503)
+        if response.status_code == 200:
+            assert response.headers['content-type'].startswith('text/html')
+
+
+def test_old_zos_addresses_move_to_kss(client):
+    for old, new in (('/ZOS', '/KSS'), ('/zos/driver', '/KSS/driver'), ('/ZOS/customer/airlink-company', '/KSS/customer/airlink-company'),
+                     ('/ZOS/bus?key=abc', '/KSS/bus?key=abc')):
+        r = client.get(old, follow_redirects=False)
+        assert r.status_code == 308 and r.headers['location'] == new, (old, r.status_code)
+    assert client.get('/api/zos/setup').status_code == 200  # the server paths stay

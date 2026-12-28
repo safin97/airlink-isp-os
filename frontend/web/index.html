@@ -52,6 +52,22 @@
       document.title = 'AirLink Client Portal';
       document.querySelector('#airlink-loading span').textContent = 'Loading your AirLink account…';
     }
+    // KSS lives at /KSS (its old address /ZOS opens the same page).
+    const appPath = window.location.pathname.toLowerCase().replace(/\/+$/, '').replace(/^\/kss(?=\/|$)/, '/zos');
+    if (appPath === '/zos' || appPath.startsWith('/zos/')) {
+      const customerApps = appPath === '/zos/customer';
+      const workspace = appPath === '/zos' || customerApps;
+      const airlinkApp = location.pathname.toLowerCase().replace(/\/+$/, '').endsWith('/airlink-company');
+      document.title = workspace ? 'KSS' : airlinkApp ? 'AirLink Company · KSS' : 'Transport · KSS';
+      document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'KSS';
+      document.querySelector('meta[name="description"]').content = 'KSS — Kurdistan Smart Services';
+      const mark = document.createElement('div');
+      mark.textContent = 'KSS';
+      mark.style.cssText = 'display:grid;place-items:center;width:80px;height:80px;border-radius:24px;font-size:30px;font-weight:700;color:#152039;background:linear-gradient(135deg,#d9e6ff,#9db9fb)';
+      if (!workspace) mark.style.background = 'linear-gradient(135deg,#ffdf7b,#ffb92e)';
+      document.querySelector('#airlink-loading img').replaceWith(mark);
+      document.querySelector('#airlink-loading span').textContent = workspace ? 'Opening KSS…' : airlinkApp ? 'Opening AirLink…' : 'Opening Transport…';
+    }
     window.addEventListener('flutter-first-frame', function () {
       document.getElementById('airlink-loading')?.remove();
     });

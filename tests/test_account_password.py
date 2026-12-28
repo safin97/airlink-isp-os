@@ -43,3 +43,23 @@ def test_viewer_can_change_only_own_password(client, owner):
     assert result.status_code == 200
     assert client.post('/api/auth/login', json={'username': 'viewer', 'password': NEW}).status_code == 200
     assert client.post('/api/auth/login', json={'username': 'owner', 'password': PASSWORD}).status_code == 200
+
+
+def test_empty_login_password_only_matches_an_explicitly_configured_account(client, owner):
+    from airlink.security import hasher
+    # Protected accounts and new-account validation still require a password.
+    assert client.post('/api/auth/login', json={'username': 'owner', 'password': ''}).status_code == 401
+    assert client.post('/api/users', headers=owner, json={
+        'username': 'empty-password-user', 'password': '', 'role': 'viewer'}).status_code == 422
+    with SessionLocal() as db:
+        account = db.scalar(select(User).where(User.username == 'owner'))
+        account_id = account.id
+        account.username = 'safin'
+        account.password_hash = hasher.hash('')
+        db.commit()
+    login = client.post('/api/auth/login', json={'username': 'safin', 'password': ''})
+    assert login.status_code == 200, login.text
+    assert login.json()['user']['id'] == account_id
+    assert login.json()['user']['username'] == 'safin'
+    assert client.post('/api/auth/login', json={'username': 'safin', 'password': PASSWORD}).status_code == 401
+    assert client.post('/api/auth/login', json={'username': 'owner', 'password': PASSWORD}).status_code == 401

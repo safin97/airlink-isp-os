@@ -15,12 +15,14 @@ class Sas4Recharge extends StatefulWidget {
   final Api api;
   final int userId;
   final bool hasUnsavedEdits;
+  final String? initialMethod;
   final DateTime Function()? currentTime;
   const Sas4Recharge({
     super.key,
     required this.api,
     required this.userId,
     this.hasUnsavedEdits = false,
+    this.initialMethod,
     this.currentTime,
   });
   @override
@@ -142,7 +144,9 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
         }
         extensionId = info?['extension']?['id'];
         if (initial) {
-          method = methods['credit'] == true ? 'credit' : 'fib';
+          method =
+              widget.initialMethod ??
+              (methods['credit'] == true ? 'credit' : 'fib');
         }
       });
       if (selectedExtension == null &&

@@ -1,5 +1,72 @@
 // Customer-facing Badini copy. Account names and API values are not translated.
 const clientBadini = <String, String>{
+  'Use a recharge PIN from Home to renew your service.':
+      'ژ پەڕا سەرەکی کۆدێ کارتا شارژێ بکار بینە دا خزمەتگوزاریا خۆ نوو بکەیەڤە.',
+  'FIB payments are temporarily unavailable. You can recharge with a PIN.':
+      'پارەدانا FIB نوکە بەردەست نینە. دشێی ب کۆدێ کارتێ شارژ بکەی.',
+  'User': 'بکارهێنەر',
+  'Time left to pay': 'دەمێ مای بۆ پارەدانێ',
+  'Back': 'ڤەگەڕە',
+  'Choose package': 'پاکێجێ هەلبژێرە',
+  'Checking payment…': 'پشکنینا پارەدانێ…',
+  'Recharge again': 'دووبارە شارژ بکە',
+  'Please wait…': 'هیڤیە چاڤەڕێ بکە…',
+  'Restoring your session…': 'ڤەگەڕاندنا دانیشتنا تە…',
+  'PPPoE username': 'ناڤێ بکارهێنەری یێ PPPoE',
+  'Sign in to recharge your internet account.':
+      'بچۆ ژوور دا هەژمارا ئینتەرنێتا خۆ شارژ بکەی.',
+  'Your internet account, ready to recharge.':
+      'هەژمارا ئینتەرنێتا تە ئامادەیە بۆ شارژکرنێ.',
+  'Use username instead': 'ل شوونا وێ ناڤێ بکارهێنەری بکار بینە',
+  'Use phone number instead': 'ل شوونا وێ ژمارا تەلەفۆنێ بکار بینە',
+  'Use your existing AirLink account password.':
+      'پەیڤا نهێنی یا هەژمارا AirLink یا خۆ بکار بینە.',
+  'Use the client portal password provided by your ISP.':
+      'پەیڤا نهێنی یا دەروازەیا کریاران یا دابینکەرێ تە دایە تە بکار بینە.',
+  'No unused card is available for this package. Choose another package or contact your provider.':
+      'بۆ ڤێ پاکێجێ کارتا نەبکارئینای بەردەست نینە. پاکێجەکا دی هەلبژێرە یان پەیوەندیێ ب دابینکەرێ خۆ بکە.',
+  'Self-service recharge is not enabled for this account.':
+      'شارژکرنا خۆبەڕێڤەبرنێ بۆ ڤێ هەژمارێ نەهاتیە چالاککرن.',
+  'Finish or resolve your existing payment before choosing another package.':
+      'بەری هەلبژارتنا پاکێجەکا دی، پارەدانا نوکە تەمام بکە یان چارەسەر بکە.',
+  'An existing payment needs to finish or be reviewed before another recharge.':
+      'بەری شارژکرنەکا دی، پێدڤیە پارەدانا نوکە تەمام بیت یان بهێتە پشکنین.',
+  'Payment window ended. Cancelling payment…':
+      'دەمێ پارەدانێ ب دوماهی هات. پارەدان دهێتە ڕاگرتن…',
+  'Image unavailable. Refresh to try again.':
+      'وێنە بەردەست نینە. نوو بکەڤە دا دووبارە تاقی بکەی.',
+  'Please sign in to your client account.':
+      'هیڤیە بچۆ ژوور د هەژمارا خۆ یا کریاری دا.',
+  'Your session expired. Please sign in again.':
+      'دەمێ دانیشتنا تە ب دوماهی هات. هیڤیە دووبارە بچۆ ژوور.',
+  'Invalid phone number, username, password or verification code.':
+      'ژمارا تەلەفۆنێ، ناڤێ بکارهێنەری، پەیڤا نهێنی یان کۆدێ پشتڕاستکرنێ نە دروستە.',
+  'Sign-in expired. Refresh and try again.':
+      'دەمێ چوونا ژوور ب دوماهی هات. نوو بکەڤە و دووبارە تاقی بکە.',
+  'Customer sign-in is temporarily unavailable. Please try again.':
+      'چوونا ژوور یا کریاران نوکە بەردەست نینە. هیڤیە دووبارە تاقی بکە.',
+  'Client recharge is not available yet. Contact your internet provider.':
+      'شارژکرنا کریاران هێشتا بەردەست نینە. پەیوەندیێ ب دابینکەرێ ئینتەرنێتا خۆ بکە.',
+  'Client recharge is temporarily unavailable. Contact your internet provider.':
+      'شارژکرنا کریاران نوکە بەردەست نینە. پەیوەندیێ ب دابینکەرێ ئینتەرنێتا خۆ بکە.',
+  'Your service details could not be loaded. Please try again.':
+      'وردەکاریێن خزمەتگوزاریا تە نەهاتن بارکرن. هیڤیە دووبارە تاقی بکە.',
+  'Cards could not be synced from AirLink. Please try again.':
+      'کارت ژ AirLink نەهاتن نووکرنەڤە. هیڤیە دووبارە تاقی بکە.',
+  'Your account is unavailable. Contact your internet provider.':
+      'هەژمارا تە بەردەست نینە. پەیوەندیێ ب دابینکەرێ ئینتەرنێتا خۆ بکە.',
+  'creating': 'د دروستکرنێ دا',
+  'pending': 'چاڤەڕێکری',
+  'activating': 'د چالاککرنێ دا',
+  'completed': 'تەما‌مبووی',
+  'expired': 'دەمێ وێ ب دوماهی هاتیە',
+  'declined': 'ڕەتکری',
+  'paid review': 'پارەدای و د پشکنینێ دا',
+  'creation unknown': 'ڕەوشا دروستکرنێ نە دیارە',
+  'review required': 'پشکنین پێدڤیە',
+  'creation failed': 'دروستکرن سەرنەکەفت',
+  'sandbox paid': 'پارەدانا تاقیکرنێ',
+
   'Slide to the right to choose a package. Your AirLink service changes only after FIB confirms payment. FIB charges the available card value shown at checkout.':
       'بۆ هەلبژارتنا پاکێجێ بەرەڤ ڕاستێ بکێشە. خزمەتگوزاریا تە یا AirLink بتنێ پاش پشتڕاستکرنا پارەدانێ ژ لایێ FIB ڤە دهێتە گوهۆڕین. FIB بهایێ کارتا بەردەست یا د دەمێ پارەدانێ دا دیار دکەت وەردگریت.',
   'Measures this device’s connection to Cloudflare. Ping and jitter use HTTP timing. Uses up to 26 MB.':

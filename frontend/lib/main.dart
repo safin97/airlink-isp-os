@@ -6,6 +6,7 @@ import 'app_language.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
@@ -17,10 +18,14 @@ import 'noc_screen.dart';
 import 'tower_discovery.dart';
 import 'network_map.dart';
 import 'sas4_clients.dart';
+import 'sas4_user_details.dart';
+import 'airlink_packages_admin.dart' show AirLinkPackagesAdmin;
 import 'trading.dart';
+import 'zos_entry.dart';
 import 'sas4_design.dart';
 import 'sas4_connection.dart';
 import 'sas4_reports.dart';
+import 'sas4_managers.dart';
 import 'account_panel.dart';
 import 'payment_settings.dart';
 import 'card_system.dart';
@@ -56,7 +61,16 @@ Color get green => themeColor(0xff34d399, 0xff087f5b);
 Color get red => themeColor(0xffff7385, 0xffbb253e);
 Color get orange => themeColor(0xffffb454, 0xff995000);
 
-void main() => runApp(const AirLinkApp());
+// Owner and customer app launchers have separate paths and sign-ins.
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeAppLanguage();
+  final location = Uri.base;
+  if (const {'office', 'customer'}.contains(zosPartFor(location)?.name)) {
+    usePathUrlStrategy();
+  }
+  runApp(zosAppFor(location) ?? const AirLinkApp());
+}
 
 class AirLinkApp extends StatelessWidget {
   const AirLinkApp({super.key, this.home, this.location});
@@ -381,6 +395,7 @@ const pages = [
   'Deye Solar',
   'TTLock',
   'Trading',
+  'AirLink Packages',
 ];
 const icons = [
   Icons.space_dashboard_outlined,
@@ -403,6 +418,7 @@ const icons = [
   Icons.solar_power_outlined,
   Icons.lock_outline,
   Icons.candlestick_chart_outlined,
+  Icons.wifi_rounded,
 ];
 
 class Operations extends StatefulWidget {
@@ -420,6 +436,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   String? settingsPage;
   bool ispDashboard = true;
   bool ispReports = false;
+  bool ispManagers = false;
   bool ispOnline = false;
   IspUserFilter? ispUserFilter;
   bool nocExpanded = false;
@@ -463,8 +480,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
       owner ||
       (usesSectionPermissions(api.user!) &&
           hasSection(api.user!, 'software_updates'));
-  bool canPage(int index) => pages[index] == 'Trading'
-      ? owner // Trading is never delegated through access roles.
+  bool canPage(int index) =>
+      pages[index] == 'Trading' || pages[index] == 'AirLink Packages'
+      ? owner // Trading and customer prices are never delegated through access roles.
       : owner
       ? hasSection(
           api.user!,
@@ -518,6 +536,26 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   @override
   void initState() {
     super.initState();
+    final subscriber = int.tryParse(Uri.base.queryParameters['isp_user'] ?? '');
+    if (subscriber != null &&
+        subscriber > 0 &&
+        hasSection(api.user ?? {}, 'isp_card')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => Sas4Theme(
+              child: Sas4UserDetails(
+                api: api,
+                userId: subscriber,
+                startEditing: true,
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
     selectAllowedPage();
     stopFullscreen = fullscreen.watchFullscreen(
       changed: (active) {
@@ -801,7 +839,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   }
 
   bool get ispWorkspace => pages[page] == 'ISP Card';
-  String get ispPageTitle => ispReports
+  String get ispPageTitle => ispManagers
+      ? 'Managers'
+      : ispReports
       ? 'Reports'
       : ispDashboard
       ? 'Dashboard'
@@ -975,7 +1015,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                 },
                               ),
                             if (pages[i] == 'ISP Card' && page == i)
-                              for (var section = 0; section < 4; section++)
+                              for (var section = 0; section < 5; section++)
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(
                                     start: 24,
@@ -984,6 +1024,8 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                   child: ListTile(
                                     key: section == 3
                                         ? const ValueKey('isp-card-reports')
+                                        : section == 4
+                                        ? const ValueKey('isp-card-managers')
                                         : null,
                                     dense: true,
                                     selected: ispSection == section,
@@ -998,6 +1040,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                         Icons.people_outline,
                                         Icons.wifi,
                                         Icons.receipt_long_outlined,
+                                        Icons.supervisor_account_outlined,
                                       ][section],
                                       size: 18,
                                     ),
@@ -1007,6 +1050,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
                                         'Users',
                                         'Online users',
                                         'Reports',
+                                        'Managers',
                                       ][section],
                                     ),
                                     onTap: () {
@@ -1272,6 +1316,13 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
             : notice(
                 'Owner access required',
                 'Only the owner can use Trading.',
+              );
+      case 'AirLink Packages':
+        return owner
+            ? AirLinkPackagesAdmin(call: api.request, base: '/airlink-packages')
+            : notice(
+                'Owner access required',
+                'Only the owner can change AirLink packages.',
               );
       default:
         return settings();
@@ -3228,7 +3279,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     );
   }
 
-  int get ispSection => ispReports
+  int get ispSection => ispManagers
+      ? 4
+      : ispReports
       ? 3
       : ispDashboard
       ? 0
@@ -3239,6 +3292,7 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
   void selectIspSection(int index, {IspUserFilter? filter}) => setState(() {
     ispUserFilter = index == 1 ? filter : null;
     ispReports = index == 3;
+    ispManagers = index == 4;
     ispDashboard = index == 0;
     ispOnline = index == 2;
   });
@@ -3247,7 +3301,9 @@ class _OperationsState extends State<Operations> with LanguageRebuild {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (ispReports)
+        if (ispManagers)
+          Sas4Managers(key: ValueKey('managers-$accountRevision'), api: api)
+        else if (ispReports)
           Sas4Reports(key: ValueKey('reports-$accountRevision'), api: api)
         else
           Sas4Clients(

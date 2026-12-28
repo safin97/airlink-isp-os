@@ -18,3 +18,9 @@ test-results/
 .tools/
 **/.gradle/
 qemu-preview/
+
+**/node_modules/
+**/firebase-debug.log
+**/firestore-debug.log
+
+frontend/android/.kotlin/

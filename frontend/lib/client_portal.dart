@@ -10,10 +10,12 @@ import 'client_dashboard.dart';
 import 'client_plan_card.dart';
 import 'fib_payment_panel.dart';
 import 'client_support.dart';
+import 'airlink_promotions.dart' show AirLinkPackageList;
 
 class ClientPortal extends StatefulWidget {
   final Api? api;
-  const ClientPortal({super.key, this.api});
+  final bool embedded;
+  const ClientPortal({super.key, this.api, this.embedded = false});
   @override
   State<ClientPortal> createState() => _ClientPortalState();
 }
@@ -28,6 +30,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   Map<String, dynamic>? connectionInfo;
   String? error, message, autoLoginNotice, loginStage;
   bool busy = true, polling = false, fib = false, signedOut = false;
+
+  /// The AirLink Company app recharges only with FIB Bank: no PIN entry.
+  bool get fibOnly => widget.embedded;
   bool phoneLogin = true;
   Timer? timer;
   int selectedTab = 0;
@@ -56,10 +61,24 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   @override
   void dispose() {
     timer?.cancel();
+    if (widget.api == null) api.client.close();
     for (final controller in [username, password, captcha, pin]) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> showPublicPackages() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: .9,
+        child: _PublicPackages(api: api),
+      ),
+    );
   }
 
   Future<void> loginOptions() async {
@@ -122,7 +141,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       } on ApiException catch (e) {
         if (e.status != 401) rethrow;
         Map<String, dynamic> result = {'authenticated': false};
-        if (!signedOut) {
+        if (!signedOut && !widget.embedded) {
           if (mounted) {
             setState(() => loginStage = 'Checking your connection IP…');
           }
@@ -151,7 +170,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
         if (result['authenticated'] == true) {
           await loadAccount();
         } else {
-          if (mounted && !signedOut) {
+          if (mounted && !signedOut && !widget.embedded) {
             setState(() => autoLoginNotice = automaticLoginExplanation(result));
           }
           await loginOptions();
@@ -749,6 +768,8 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             label: const AppText('Back'),
           ),
         ),
+        // The AirLink Company page already shows these before sign-in.
+        if (!fibOnly) AirLinkPackageList(api: api),
         Text(tr('Our Cards'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 20),
         if (!busy && error == null && catalog.isEmpty)
@@ -759,6 +780,12 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           ClientPlanCard(
             plan: plan,
             current: plan['profile_id'] == account!['profile_id'],
+            slideLabel: fibOnly
+                ? 'Slide to choose this package'
+                : 'Slide to the right to pay',
+            showPurchase:
+                account!['can_recharge'] == true &&
+                account!['fib_configured'] == true,
             onRecharge:
                 !busy &&
                     account!['can_recharge'] == true &&
@@ -766,9 +793,19 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                 ? () => choosePackage(plan)
                 : null,
           ),
-        if (catalog.isNotEmpty)
+        if (catalog.isNotEmpty &&
+            account!['fib_configured'] == true &&
+            account!['can_recharge'] == true)
           const AppText(
             'Slide to the right to choose a package. Your AirLink service changes only after FIB confirms payment. FIB charges the available card value shown at checkout.',
+          ),
+        if (catalog.isNotEmpty &&
+            account!['fib_configured'] != true &&
+            account!['can_recharge'] == true)
+          AppText(
+            fibOnly
+                ? 'FIB Bank recharge is not available right now. Please contact AirLink.'
+                : 'Use a recharge PIN from Home to renew your service.',
           ),
         if (catalogSyncedAt != null)
           Padding(
@@ -808,7 +845,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             ],
             Text(
               account == null
-                  ? tr('Client recharge')
+                  ? tr(widget.embedded ? 'AirLink Company' : 'Client recharge')
                   : tr('Your internet service'),
               style: Theme.of(context).textTheme.headlineMedium,
               textAlign: TextAlign.center,
@@ -821,6 +858,15 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
+            if (widget.embedded && account == null) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('airlink-public-packages'),
+                onPressed: showPublicPackages,
+                icon: const Icon(Icons.wifi_rounded),
+                label: const AppText('Internet packages & prices'),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (account != null) homeActions(),
             Card.outlined(
               key: rechargeSectionKey,
@@ -990,7 +1036,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                         const SizedBox(height: 16),
                         Text(autoLoginNotice!),
                       ],
-                      if (!fixedPhonePassword) ...[
+                      if (!fixedPhonePassword && !widget.embedded) ...[
                         const SizedBox(height: 8),
                         TextButton.icon(
                           onPressed: busy
@@ -1036,7 +1082,10 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                           runSpacing: 8,
                           children: [
                             ChoiceChip(
-                              label: const AppText('Recharge PIN'),
+                              label: const AppText(
+                                'Recharge PIN',
+                                style: TextStyle(height: 1.6),
+                              ),
                               selected: !fib,
                               onSelected: busy
                                   ? null
@@ -1046,7 +1095,10 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                                     }),
                             ),
                             ChoiceChip(
-                              label: const AppText('FIB Bank'),
+                              label: const AppText(
+                                'FIB Bank',
+                                style: TextStyle(height: 1.6),
+                              ),
                               selected: fib,
                               onSelected:
                                   busy || account!['fib_configured'] != true
@@ -1146,6 +1198,17 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     ),
   );
 
+  /// Renews the current package: finds its card, then opens the FIB payment.
+  Future<void> payCurrentWithFib() async {
+    if (busy) return;
+    setState(() {
+      fib = true;
+      selectedPackage = null;
+    });
+    await loadQuote();
+    if (mounted && card != null) await submit();
+  }
+
   void backFromRecharge() {
     if (busy) return;
     if (order != null) {
@@ -1190,7 +1253,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
         ),
         const SizedBox(height: 12),
         Text(
-          'Customer payment: ${displayPaymentAmount(card?['price_iqd'] ?? 'Unavailable')} IQD',
+          '${tr('Customer payment')}: ${displayPaymentAmount(card?['price_iqd'] ?? 'Unavailable')} IQD',
           key: const ValueKey('customer-payment-price'),
           style: Theme.of(context).textTheme.headlineMedium,
         ),
@@ -1204,23 +1267,80 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             'Self-service recharge is not enabled. Contact your internet provider.',
           ),
         const SizedBox(height: 20),
-        FilledButton(
+        if (fibOnly)
+          FilledButton.icon(
+            key: const ValueKey('client-fib-continue'),
+            onPressed:
+                busy ||
+                    checkingPin ||
+                    account!['can_recharge'] != true ||
+                    card == null
+                ? null
+                : submit,
+            icon: const Icon(Icons.account_balance),
+            label: AppText(busy ? 'Please wait…' : 'Continue to FIB Bank'),
+          )
+        else
+          FilledButton(
+            onPressed:
+                busy ||
+                    checkingPin ||
+                    account!['can_recharge'] != true ||
+                    card == null
+                ? null
+                : submit,
+            child: AppText(busy ? 'Please wait…' : 'Continue to FIB payment'),
+          ),
+      ] else if (fibOnly) ...[
+        const AppText('Current package'),
+        Text(
+          '${account?['profile'] ?? '—'}',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        if (account!['can_recharge'] != true)
+          const AppText(
+            'Self-service recharge is not enabled. Contact your internet provider.',
+          )
+        else if (account!['fib_configured'] != true)
+          const AppText(
+            'FIB Bank recharge is not available right now. Please contact AirLink.',
+          ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const ValueKey('client-fib-current'),
           onPressed:
               busy ||
-                  checkingPin ||
                   account!['can_recharge'] != true ||
-                  card == null
+                  account!['fib_configured'] != true
               ? null
-              : submit,
-          child: AppText(busy ? 'Please wait…' : 'Continue to FIB payment'),
+              : payCurrentWithFib,
+          icon: const Icon(Icons.account_balance),
+          label: const AppText('Continue to FIB Bank'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('client-choose-package'),
+          onPressed: busy ? null : () => selectClientTab(1),
+          icon: const Icon(Icons.credit_card),
+          label: const AppText('Choose another package'),
         ),
       ] else ...[
+        if (account!['bank_payments_available'] == false) ...[
+          const AppText(
+            'FIB payments are temporarily unavailable. You can recharge with a PIN.',
+          ),
+          const SizedBox(height: 12),
+        ],
         Wrap(
           spacing: 12,
           runSpacing: 8,
           children: [
             ChoiceChip(
-              label: const AppText('Recharge PIN'),
+              label: const AppText(
+                'Recharge PIN',
+                style: TextStyle(height: 1.6),
+              ),
               selected: !fib,
               onSelected: busy
                   ? null
@@ -1232,7 +1352,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                     }),
             ),
             ChoiceChip(
-              label: const AppText('FIB Bank'),
+              label: const AppText('FIB Bank', style: TextStyle(height: 1.6)),
               selected: fib,
               onSelected: busy || account!['fib_configured'] != true
                   ? null
@@ -1345,6 +1465,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       : ClientDashboard(
           key: dashboardKey,
           account: account!,
+          embedded: widget.embedded,
           selectedTab: selectedTab,
           busy: busy,
           error: error,
@@ -1356,4 +1477,72 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           packages: (context) => availableCards(context),
           support: aboutPage,
         );
+}
+
+/// Public retail catalog. Account and recharge endpoints still require sign-in.
+class _PublicPackages extends StatefulWidget {
+  const _PublicPackages({required this.api});
+  final Api api;
+  @override
+  State<_PublicPackages> createState() => _PublicPackagesState();
+}
+
+class _PublicPackagesState extends State<_PublicPackages> {
+  late Future<dynamic> catalog = load();
+  Future<dynamic> load() =>
+      widget.api.request('/client/packages', retry: false);
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      ListTile(
+        title: const AppText('Internet packages & prices'),
+        trailing: IconButton(
+          tooltip: tr('Close'),
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close),
+        ),
+      ),
+      Expanded(
+        child: FutureBuilder<dynamic>(
+          future: catalog,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final plans = snapshot.data?['items'] as List? ?? [];
+            return ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                AirLinkPackageList(api: widget.api),
+                if (snapshot.hasError)
+                  const AppText(
+                    'Packages could not be loaded. Please try again.',
+                  ),
+                if (!snapshot.hasError && plans.isEmpty)
+                  const AppText(
+                    'No AirLink plans are available. Please refresh or contact your provider.',
+                  ),
+                for (final plan in plans)
+                  ClientPlanCard(
+                    plan: Map<String, dynamic>.from(plan),
+                    current: false,
+                    showPurchase: false,
+                  ),
+                const AppText('Sign in to view your balance and recharge.'),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const AppText('Customer login'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => catalog = load()),
+                  child: const AppText('Refresh cards'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    ],
+  );
 }

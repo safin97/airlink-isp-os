@@ -6,12 +6,16 @@ import 'client_slide_to_pay.dart';
 class ClientPlanCard extends StatelessWidget {
   final Map<String, dynamic> plan;
   final bool current;
+  final bool showPurchase;
   final VoidCallback? onRecharge;
+  final String slideLabel;
   const ClientPlanCard({
     super.key,
     required this.plan,
     required this.current,
+    this.showPurchase = true,
     this.onRecharge,
+    this.slideLabel = 'Slide to the right to pay',
   });
 
   String amount(dynamic value) {
@@ -79,12 +83,16 @@ class ClientPlanCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: ClientSlideToPay(onConfirmed: onRecharge),
+                if (showPurchase)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: ClientSlideToPay(
+                        onConfirmed: onRecharge,
+                        label: slideLabel,
+                      ),
+                    ),
                   ),
-                ),
                 const SizedBox(height: 12),
                 Text(
                   priceText,

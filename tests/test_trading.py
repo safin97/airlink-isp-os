@@ -152,14 +152,18 @@ class FakeBridge:
             return {'login': 5, 'mode': self.mode}
         if path == '/candles':
             closes = self.closes + [0]  # Forming candle, ignored by the bot.
-            return {'candles': [{'time': (i + 1) * 900, 'close': c} for i, c in enumerate(closes)]}
+            opens = [closes[i - 1] if i else c for i, c in enumerate(closes)]
+            return {'candles': [{'time': (i + 1) * 900, 'open': o, 'close': c, 'high': max(o, c), 'low': min(o, c)}
+                                for i, (o, c) in enumerate(zip(opens, closes))]}
         if path == '/positions':
             return {'positions': self.positions}
         if path == '/deals':
             return {'result': self.closed_today}
         if path == '/tick':
             return {'bid': 2000.0, 'ask': 2000.5, 'digits': 2}
-        if path in ('/order', '/close'):
+        if path == '/order':
+            return {'order': 100 + len(self.sent('/order'))}
+        if path == '/close':
             return {'order': 1}
         raise AssertionError(path)
 
@@ -222,6 +226,87 @@ def test_bot_closes_opposite_trades_but_not_manual_ones():
     trading.run_bot(bot_row(), bridge)
     assert [p['ticket'] for p in bridge.sent('/close')] == [3]
     assert len(bridge.sent('/order')) == 1
+
+
+def test_every_candle_rule_trades_the_last_candle_direction():
+    row = bot_row(config={**bot_row().config, 'rule': 'every_candle', 'max_open': 2})
+    bridge = FakeBridge([5, 5, 5, 5, 5, 7])  # Last closed candle rose from 5 to 7.
+    trading.run_bot(row, bridge)
+    order, = bridge.sent('/order')
+    assert order['side'] == 'buy' and order['sl'] == 2000.5 - 5.0 and order['tp'] == 2000.5 + 10.0
+    falling = FakeBridge([5, 5, 5, 5, 5, 3], positions=[{'ticket': 9, 'side': 'buy', 'magic': trading.MAGIC,
+                                                         'profit': 0, 'swap': 0}])
+    trading.run_bot(bot_row(config=row.config), falling)
+    assert [o['side'] for o in falling.sent('/order')] == ['sell']
+    assert falling.sent('/close') == []  # Open trades close only by their own take-profit or stop-loss.
+
+
+def test_every_candle_rule_obeys_limits_and_flat_candles():
+    config = {**bot_row().config, 'rule': 'every_candle', 'max_open': 1}
+    flat = FakeBridge([5, 5, 5, 5, 5, 5])
+    trading.run_bot(bot_row(config=config), flat)
+    assert flat.sent('/order') == []
+    full = FakeBridge([5, 5, 5, 5, 5, 7], positions=[{'ticket': 9, 'side': 'sell', 'magic': trading.MAGIC,
+                                                      'profit': 0, 'swap': 0}])
+    state = trading.run_bot(bot_row(config=config), full)
+    assert full.sent('/order') == [] and state['log'] == []
+    losing = FakeBridge([5, 5, 5, 5, 5, 7], closed_today=-50.0)
+    state = trading.run_bot(bot_row(config=config), losing)
+    assert losing.sent('/order') == [] and state['status'] == 'daily_limit'
+    real = FakeBridge([5, 5, 5, 5, 5, 7], mode='real')
+    trading.run_bot(bot_row(config=config), real)
+    assert real.sent('/order') == []
+
+
+def test_group_opens_together_and_closes_together():
+    config = {**bot_row().config, 'orders_per_signal': 5, 'max_open': 5}
+    row = bot_row(config=config)
+    bridge = FakeBridge(BUY)
+    row.state = trading.run_bot(row, bridge)
+    orders = bridge.sent('/order')
+    assert len(orders) == 5 and {(o['side'], o['sl'], o['tp']) for o in orders} == {('buy', 1995.5, 2010.5)}
+    assert row.state['groups'] == {'101': ['101', '102', '103', '104', '105']}
+    group = [{'ticket': t, 'side': 'buy', 'magic': trading.MAGIC, 'profit': 1, 'swap': 0} for t in range(101, 106)]
+    manual = {'ticket': 99, 'side': 'buy', 'magic': 0, 'profit': 0, 'swap': 0}
+    whole = FakeBridge(BUY, positions=group + [manual])
+    row.state = trading.run_bot(row, whole)  # Nothing closed yet: the group stays.
+    assert whole.sent('/close') == [] and row.state['groups']
+    broken = FakeBridge(BUY, positions=group[1:] + [manual])  # One hit its take-profit.
+    row.state = trading.run_bot(row, broken)
+    assert sorted(c['ticket'] for c in broken.sent('/close')) == [102, 103, 104, 105]
+    assert row.state['groups'] == {}
+
+
+def test_group_retries_failed_closes_and_drops_unknown_entries():
+    class Stuck(FakeBridge):
+        def call(self, path, payload=None, timeout=20):
+            if path == '/close' and payload['ticket'] == 103:
+                self.calls.append((path, payload))
+                raise trading.BridgeError('Market closed')
+            return super().call(path, payload, timeout)
+    row = bot_row(state={'last_candle': 900, 'log': [], 'groups': {'101': ['101', '102', '103'], 'old|1|2': 1}})
+    left = [{'ticket': t, 'side': 'buy', 'magic': trading.MAGIC, 'profit': 0, 'swap': 0} for t in (102, 103)]
+    state = trading.run_bot(row, Stuck([5, 5, 5, 5, 5, 5], positions=left))
+    assert state['groups'] == {'101': ['103']}
+
+
+def test_group_needs_room_for_every_order_and_reports_partial_open():
+    config = {**bot_row().config, 'orders_per_signal': 5, 'max_open': 6}
+    two = [{'ticket': t, 'side': 'buy', 'magic': trading.MAGIC, 'profit': 0, 'swap': 0} for t in (1, 2)]
+    bridge = FakeBridge(BUY, positions=two)
+    trading.run_bot(bot_row(config=config), bridge)
+    assert bridge.sent('/order') == []
+
+    class NoMoney(FakeBridge):
+        def call(self, path, payload=None, timeout=20):
+            if path == '/order' and len(self.sent('/order')) >= 2:
+                self.calls.append((path, payload))
+                raise trading.BridgeError('MT5 refused the order: No money')
+            return super().call(path, payload, timeout)
+    poor = NoMoney(BUY)
+    state = trading.run_bot(bot_row(config=config), poor)
+    assert len(poor.sent('/order')) == 3 and state['groups'] == {'101': ['101', '102']}
+    assert state['status'] == 'error' and 'Only 2 of 5' in state['log'][1]['text']
 
 
 def test_bot_reports_bridge_problems_once():
@@ -297,7 +382,8 @@ def test_bot_settings_validation(client, owner, monkeypatch):
     good = {**trading.DEFAULT_CONFIG}
     assert client.put('/api/trading/bot', headers=owner, json=good).status_code == 200
     for bad in ({'fast': 21, 'slow': 9}, {'lot': 0.02, 'max_lot': 0.01}, {'symbol': 'BTCUSD'},
-                {'stop_loss': 0}, {'timeframe': 'M2'}, {'daily_loss_limit': -1}):
+                {'stop_loss': 0}, {'timeframe': 'M2'}, {'daily_loss_limit': -1}, {'rule': 'always'},
+                {'orders_per_signal': 2, 'max_open': 1}, {'orders_per_signal': 11, 'max_open': 20}):
         assert client.put('/api/trading/bot', headers=owner, json={**good, **bad}).status_code == 422
 
 
@@ -375,3 +461,87 @@ def test_airos_pin_is_enforced_by_the_sync_client(tmp_path):
         for server in servers:
             server.shutdown()
             server.server_close()
+
+
+def bar(time, open_, high, low, close):
+    return {'time': time, 'open': open_, 'high': high, 'low': low, 'close': close}
+
+
+def rule_config(rule, **changes):
+    return {**trading.DEFAULT_CONFIG, 'rule': rule, 'fast': 2, 'slow': 4, **changes}
+
+
+def test_trend_filter_breakout_and_rsi_rules():
+    from airlink import trading_rules as rules
+    up = [bar(i, 100 + i, 100 + i + 0.5, 100 + i - 0.5, 100 + i) for i in range(rules.TREND)]
+    # A cross down inside an uptrend is ignored by the trend filter; a cross up is taken.
+    dip = up[:-2] + [bar(198, 298, 298, 290, 299), bar(199, 299, 300, 280, 285)]
+    assert rules.signal(dip, rule_config('cross')) == 'sell'
+    assert rules.signal(dip, rule_config('trend_cross')) is None
+    flat = [bar(i, 100, 101, 99, 100) for i in range(30)]
+    assert rules.signal(flat, rule_config('breakout')) is None
+    assert rules.signal(flat + [bar(30, 100, 103, 100, 102)], rule_config('breakout')) == 'buy'
+    assert rules.signal(flat + [bar(30, 100, 100, 97, 98)], rule_config('breakout')) == 'sell'
+    # Already above the range on the candle before: not a fresh breakout.
+    assert rules.signal(flat + [bar(30, 100, 103, 100, 102), bar(31, 102, 104, 101, 103)],
+                        rule_config('breakout')) is None
+    falling = [bar(i, 400 - i, 401 - i, 399 - i, 400 - i) for i in range(rules.TREND - 1)]
+    bounce = falling + [bar(199, 201, 230, 201, 228)]  # RSI back above 40, but the trend is down.
+    assert rules.signal(bounce, rule_config('rsi_pullback')) is None
+    assert rules.signal(up[:10], rule_config('trend_cross')) is None  # Too few candles for the trend.
+
+
+def test_atr_stops_follow_candle_size():
+    from airlink import trading_rules as rules
+    candles = [bar(i, 100, 102, 98, 100) for i in range(20)]
+    assert rules.atr(candles) == 4.0
+    assert rules.distances(candles, {**rule_config('cross'), 'stops': 'atr', 'atr_stop': 1.5, 'atr_profit': 2.0}) \
+        == (6.0, 8.0)
+    assert rules.distances(candles, rule_config('cross', stop_loss=3.0, take_profit=5.0)) == (3.0, 5.0)
+
+
+def test_backtest_counts_spread_and_takes_the_loss_when_a_candle_hits_both():
+    from airlink import trading_rules as rules
+    config = rule_config('every_candle', stop_loss=2.0, take_profit=1.0)
+    win = [bar(0, 100, 101, 99.5, 101), bar(1, 101, 102.3, 100.9, 102)]
+    assert rules.backtest(win, config, 0.2)['profit'] == 1.0  # Buy at 101.2, take-profit 102.2 reached.
+    short = [bar(0, 100, 101, 99.5, 101), bar(1, 101, 102.1, 100.9, 102)]
+    assert rules.backtest(short, config, 0.2)['trades'] == 0  # The spread keeps 102.2 out of reach.
+    both = [bar(0, 100, 101, 99.5, 101), bar(1, 101, 103, 99, 100)]
+    result = rules.backtest(both, config, 0.2)
+    assert result['profit'] == -2.0 and result['biggest_drop'] == 2.0 and result['win_rate'] == 0.0
+    sell = [bar(0, 101, 101, 99.5, 100), bar(1, 100, 100.1, 98.7, 99)]  # Ask must reach 99: bid 98.8.
+    assert rules.backtest(sell, config, 0.2)['profit'] == 1.0
+
+
+def test_live_bot_uses_atr_stops_and_new_rules():
+    config = {**bot_row().config, 'rule': 'every_candle', 'stops': 'atr', 'atr_stop': 1.0, 'atr_profit': 2.0}
+    bridge = FakeBridge([5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 7])
+    trading.run_bot(bot_row(config=config), bridge)
+    order, = bridge.sent('/order')
+    candle_range = 2 / 14  # Only the last candle moved, by 2: that is the average true range.
+    assert order['sl'] == round(2000.5 - candle_range, 2) and order['tp'] == round(2000.5 + 2 * candle_range, 2)
+
+
+def test_backtest_endpoint_reads_prices_only_and_is_owner_only(client, owner, monkeypatch):
+    from test_sas4 import user
+    _, manager = user(client, owner, 'manager', 'backtest-manager')
+    connect(client, owner, monkeypatch)
+    calls = []
+    original = trading.Bridge.call
+
+    def call(self, path, payload=None, timeout=20):
+        calls.append(path)
+        if path == '/candles':
+            return {'candles': [bar(i, 100 + (i % 7), 102 + (i % 7), 98 + (i % 7), 101 + (i % 5))
+                                for i in range(300)]}
+        return original(self, path, payload, timeout)
+    monkeypatch.setattr(trading.Bridge, 'call', call)
+    assert client.post('/api/trading/backtest', headers=manager).status_code == 403
+    data = client.post('/api/trading/backtest', headers=owner).json()
+    assert data['spread'] == 0.5 and len(data['results']) == 4 * len(list(trading.variants(trading.DEFAULT_CONFIG)))
+    assert set(calls) <= {'/tick', '/candles'}
+    first = data['results'][0]
+    assert {'trades', 'win_rate', 'profit', 'biggest_drop', 'name'} <= set(first)
+    assert client.put('/api/trading/bot', headers=owner,
+                      json={**trading.DEFAULT_CONFIG, **first['settings']}).status_code == 200

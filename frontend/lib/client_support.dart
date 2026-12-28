@@ -17,13 +17,17 @@ class ClientSupport extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.headset_mic_outlined, color: clientCyan, size: 22),
+              Icon(
+                Icons.headset_mic_outlined,
+                color: clientCyanFor(context),
+                size: 22,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: AppText(
                   label,
                   style: TextStyle(
-                    color: clientMuted,
+                    color: clientMutedFor(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -38,7 +42,11 @@ class ClientSupport extends StatelessWidget {
                     );
                   }
                 },
-                icon: Icon(Icons.copy_rounded, size: 18, color: clientMuted),
+                icon: Icon(
+                  Icons.copy_rounded,
+                  size: 18,
+                  color: clientMutedFor(context),
+                ),
               ),
             ],
           ),
@@ -55,7 +63,7 @@ class ClientSupport extends StatelessWidget {
           const SizedBox(height: 6),
           AppText(
             'Choose how to reach us',
-            style: TextStyle(color: clientMuted),
+            style: TextStyle(color: clientMutedFor(context)),
           ),
           const SizedBox(height: 20),
           LayoutBuilder(
@@ -67,19 +75,19 @@ class ClientSupport extends StatelessWidget {
                   (
                     'Call',
                     Icons.call_outlined,
-                    clientCyan,
+                    clientCyanFor(context),
                     Uri.parse('tel:+$international'),
                   ),
                   (
                     'WhatsApp',
                     Icons.chat_outlined,
-                    clientColor(0xff64e8a0, 0xff087848),
+                    clientColor(0xff64e8a0, 0xff087848, context: context),
                     Uri.https('wa.me', '/$international'),
                   ),
                   (
                     'Viber',
                     Icons.phone_in_talk_outlined,
-                    clientColor(0xffc1a4ff, 0xff6c3ab5),
+                    clientColor(0xffc1a4ff, 0xff6c3ab5, context: context),
                     Uri(
                       scheme: 'viber',
                       host: 'chat',
@@ -156,12 +164,14 @@ class ClientSupport extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    clientColor(0xff164f7b, 0xffd5edff),
-                    clientColor(0xff132a50, 0xffe5efff),
-                    clientColor(0xff101f36, 0xfff1f6ff),
+                    clientColor(0xff164f7b, 0xffd5edff, context: context),
+                    clientColor(0xff132a50, 0xffe5efff, context: context),
+                    clientColor(0xff101f36, 0xfff1f6ff, context: context),
                   ],
                 ),
-                border: Border.all(color: clientColor(0xff30638a, 0xffb7d2ec)),
+                border: Border.all(
+                  color: clientColor(0xff30638a, 0xffb7d2ec, context: context),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,12 +179,12 @@ class ClientSupport extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: clientCyan.withValues(alpha: .12),
+                      color: clientCyanFor(context).withValues(alpha: .12),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Icon(
                       Icons.support_agent_rounded,
-                      color: clientCyan,
+                      color: clientCyanFor(context),
                       size: 32,
                     ),
                   ),
@@ -182,7 +192,7 @@ class ClientSupport extends StatelessWidget {
                   AppText(
                     'AIRLINK SUPPORT',
                     style: TextStyle(
-                      color: clientCyan,
+                      color: clientCyanFor(context),
                       fontSize: 11,
                       letterSpacing: 2,
                       fontWeight: FontWeight.w700,
@@ -201,7 +211,7 @@ class ClientSupport extends StatelessWidget {
                   const SizedBox(height: 6),
                   AppText(
                     'Contact our team for internet, recharge, and account support.',
-                    style: TextStyle(color: clientMuted),
+                    style: TextStyle(color: clientMutedFor(context)),
                   ),
                 ],
               ),
@@ -239,7 +249,7 @@ class ClientSupport extends StatelessWidget {
             AppText(
               'Telecommunication company',
               textAlign: TextAlign.center,
-              style: TextStyle(color: clientMuted, fontSize: 12),
+              style: TextStyle(color: clientMutedFor(context), fontSize: 12),
             ),
           ],
         ),

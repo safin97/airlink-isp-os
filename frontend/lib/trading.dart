@@ -14,6 +14,17 @@ class TradingPage extends StatefulWidget {
 }
 
 const tradingTimeframes = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+const tradingRules = {
+  'cross': 'Moving average cross',
+  'trend_cross': 'Moving average cross with 200 trend filter',
+  'breakout': 'Breakout of the last 20 candles',
+  'rsi_pullback': 'RSI pullback in the 200 trend',
+  'every_candle': 'Every candle: trade the last candle direction',
+};
+const tradingStops = {
+  'fixed': 'Fixed distance',
+  'atr': 'From candle size (ATR)',
+};
 
 class _TradingPageState extends State<TradingPage> {
   final fields = <String, TextEditingController>{
@@ -30,13 +41,21 @@ class _TradingPageState extends State<TradingPage> {
       'lot',
       'max_lot',
       'max_open',
+      'orders_per_signal',
       'stop_loss',
       'take_profit',
+      'atr_stop',
+      'atr_profit',
       'daily_loss_limit',
     ])
       key: TextEditingController(),
   };
   String timeframe = 'M15';
+  String rule = 'cross';
+  String stops = 'fixed';
+  int formRevision = 0;
+  Map<String, dynamic>? tested;
+  bool testing = false;
   Map<String, dynamic> data = {};
   bool loading = true;
   bool busy = false;
@@ -81,6 +100,14 @@ class _TradingPageState extends State<TradingPage> {
     for (final entry in config.entries) {
       if (entry.key == 'timeframe') {
         timeframe = '${entry.value}';
+      } else if (entry.key == 'rule') {
+        rule = tradingRules.containsKey(entry.value)
+            ? '${entry.value}'
+            : 'cross';
+      } else if (entry.key == 'stops') {
+        stops = tradingStops.containsKey(entry.value)
+            ? '${entry.value}'
+            : 'fixed';
       } else if (fields.containsKey(entry.key)) {
         fields[entry.key]!.text = '${entry.value}';
       }
@@ -170,13 +197,18 @@ class _TradingPageState extends State<TradingPage> {
     done: tr('Bot settings saved.'),
     body: {
       'symbol': fields['symbol']!.text.trim(),
+      'rule': rule,
+      'stops': stops,
       'timeframe': timeframe,
-      for (final key in ['fast', 'slow', 'max_open']) key: read(key)?.toInt(),
+      for (final key in ['fast', 'slow', 'max_open', 'orders_per_signal'])
+        key: read(key)?.toInt(),
       for (final key in [
         'lot',
         'max_lot',
         'stop_loss',
         'take_profit',
+        'atr_stop',
+        'atr_profit',
         'daily_loss_limit',
       ])
         key: read(key),
@@ -273,7 +305,7 @@ class _TradingPageState extends State<TradingPage> {
     if (data['bot_enabled'] != true) return tr('Stopped');
     return switch (state['status']) {
       'starting' => tr('Starting…'),
-      'running' => tr('Running: waiting for the next moving-average cross'),
+      'running' => tr('Running: waiting for the next signal'),
       'waiting' => tr('Waiting for enough candles'),
       'daily_limit' => tr('Paused until tomorrow: daily loss limit reached'),
       'real_blocked' => tr(
@@ -472,11 +504,154 @@ class _TradingPageState extends State<TradingPage> {
     ]);
   }
 
+  Future<void> runBacktest() async {
+    setState(() {
+      testing = true;
+      error = null;
+      notice = null;
+    });
+    try {
+      final result = Map<String, dynamic>.from(
+        await widget.api.request('/trading/backtest', method: 'POST'),
+      );
+      if (mounted) setState(() => tested = result);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => testing = false);
+    }
+  }
+
+  void useSettings(Map<String, dynamic> settings) => setState(() {
+    for (final entry in settings.entries) {
+      if (entry.key == 'timeframe') {
+        timeframe = '${entry.value}';
+      } else if (entry.key == 'rule') {
+        rule = '${entry.value}';
+      } else if (entry.key == 'stops') {
+        stops = '${entry.value}';
+      } else if (fields.containsKey(entry.key)) {
+        fields[entry.key]!.text = '${entry.value}';
+      }
+    }
+    formRevision++;
+    notice = tr(
+      'Settings filled in below. Press Save bot settings to use them.',
+    );
+  });
+
+  String stopsLabel(Map settings) => settings['stops'] == 'atr'
+      ? 'ATR × ${settings['atr_stop']} / × ${settings['atr_profit']}'
+      : '\$${settings['stop_loss']} / \$${settings['take_profit']}';
+
+  Widget backtestCard() {
+    final results = (tested?['results'] as List? ?? [])
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .take(12)
+        .toList();
+    return card(
+      'Test rules on past prices',
+      [
+        const AppText(
+          'Replays every rule on your recent XAUUSD candles from MT5, for 0.01 lot, with the real spread. It only reads prices and never trades. Past results do not promise future profit.',
+        ),
+        const SizedBox(height: 12),
+        if (tested != null && results.isEmpty)
+          const AppText('No results. MT5 sent no candles.'),
+        if (results.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: [
+                for (final label in [
+                  'Rule',
+                  'Candles',
+                  'Stop-loss / take-profit',
+                  'Trades',
+                  'Wins',
+                  'Profit',
+                  'Biggest drop',
+                  '',
+                ])
+                  DataColumn(label: AppText(label)),
+              ],
+              rows: [
+                for (final row in results)
+                  DataRow(
+                    cells: [
+                      DataCell(
+                        Text(
+                          tr('${row['name']}') +
+                              ({
+                                    'cross',
+                                    'trend_cross',
+                                  }.contains((row['settings'] as Map)['rule'])
+                                  ? '  ${(row['settings'] as Map)['fast']}/${(row['settings'] as Map)['slow']}'
+                                  : ''),
+                        ),
+                      ),
+                      DataCell(
+                        Text('${(row['settings'] as Map)['timeframe']}'),
+                      ),
+                      DataCell(Text(stopsLabel(row['settings'] as Map))),
+                      DataCell(Text('${row['trades']}')),
+                      DataCell(Text('${row['win_rate']}%')),
+                      DataCell(
+                        Text(
+                          money(row['profit']),
+                          style: TextStyle(color: signColor(row['profit'])),
+                        ),
+                      ),
+                      DataCell(Text(money(row['biggest_drop']))),
+                      DataCell(
+                        TextButton(
+                          key: ValueKey('trading-use-${results.indexOf(row)}'),
+                          onPressed: busy
+                              ? null
+                              : () => useSettings(
+                                  Map<String, dynamic>.from(
+                                    row['settings'] as Map,
+                                  ),
+                                ),
+                          child: const AppText('Use these settings'),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+      ],
+      trailing: FilledButton.tonal(
+        key: const ValueKey('trading-backtest'),
+        onPressed: busy || testing ? null : runBacktest,
+        child: AppText(testing ? 'Testing…' : 'Test all rules'),
+      ),
+    );
+  }
+
   Widget settingsCard() => card('Bot rules and safety limits', [
     Wrap(
+      key: ValueKey('trading-form-$formRevision'),
       spacing: 16,
       runSpacing: 16,
       children: [
+        SizedBox(
+          width: 340,
+          child: DropdownButtonFormField<String>(
+            key: const ValueKey('trading-rule'),
+            initialValue: rule,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: tr('Trading rule')),
+            items: [
+              for (final item in tradingRules.entries)
+                DropdownMenuItem(value: item.key, child: Text(tr(item.value))),
+            ],
+            onChanged: busy
+                ? null
+                : (value) => setState(() => rule = value ?? rule),
+          ),
+        ),
         field('symbol', 'Symbol', help: tr('XAUUSD, or your broker name')),
         SizedBox(
           width: 220,
@@ -499,12 +674,47 @@ class _TradingPageState extends State<TradingPage> {
         field('max_lot', 'Maximum lot', number: true),
         field('max_open', 'Maximum open trades', number: true),
         field(
+          'orders_per_signal',
+          'Orders opened together',
+          number: true,
+          help: tr('Opened on one signal; when one closes, all close'),
+        ),
+        field(
           'stop_loss',
           'Stop-loss distance (USD price)',
           number: true,
           help: tr('5 means 5 dollars below a buy price'),
         ),
         field('take_profit', 'Take-profit distance (USD price)', number: true),
+        SizedBox(
+          width: 220,
+          child: DropdownButtonFormField<String>(
+            key: const ValueKey('trading-stops'),
+            initialValue: stops,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: tr('Stop-loss and take-profit'),
+            ),
+            items: [
+              for (final item in tradingStops.entries)
+                DropdownMenuItem(value: item.key, child: Text(tr(item.value))),
+            ],
+            onChanged: busy
+                ? null
+                : (value) => setState(() => stops = value ?? stops),
+          ),
+        ),
+        field(
+          'atr_stop',
+          'ATR stop-loss (times candle size)',
+          number: true,
+          help: tr('Used when ATR is chosen'),
+        ),
+        field(
+          'atr_profit',
+          'ATR take-profit (times candle size)',
+          number: true,
+        ),
         field(
           'daily_loss_limit',
           'Daily loss limit (account money)',
@@ -687,6 +897,7 @@ class _TradingPageState extends State<TradingPage> {
                   accountCard(),
                   botCard(),
                   positionsCard(),
+                  backtestCard(),
                   settingsCard(),
                   activityCard(),
                 ],

@@ -12,6 +12,7 @@ const config = {
   'symbol': 'XAUUSD',
   'timeframe': 'M15',
   'fast': 9,
+  'orders_per_signal': 1,
   'slow': 21,
   'lot': 0.01,
   'max_lot': 0.01,
@@ -26,7 +27,7 @@ void main() {
     testWidgets('Trading menu is shown only to the owner ($role)', (
       tester,
     ) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 1400));
+      await tester.binding.setSurfaceSize(const Size(1440, 1700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final requests = <String>[];
       final user = {
@@ -128,6 +129,35 @@ void main() {
             case '/trading/real-trading':
               state = {...state, 'allow_real': true};
           }
+          if (path == '/trading/backtest') {
+            return http.Response(
+              jsonEncode({
+                'spread': 0.22,
+                'results': [
+                  {
+                    'name': 'Moving average cross with 200 trend filter',
+                    'trades': 20,
+                    'wins': 13,
+                    'win_rate': 65.0,
+                    'profit': 54.89,
+                    'biggest_drop': 11.47,
+                    'settings': {
+                      'timeframe': 'M5',
+                      'rule': 'trend_cross',
+                      'fast': 9,
+                      'slow': 21,
+                      'stops': 'atr',
+                      'atr_stop': 1.5,
+                      'atr_profit': 2.0,
+                      'stop_loss': 2.0,
+                      'take_profit': 0.5,
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           if (path == '/trading/overview') {
             return http.Response(
               jsonEncode({
@@ -217,12 +247,12 @@ void main() {
         'enable': true,
         'password': 'owner-pass',
       });
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('trading-start-stop')),
+      );
       await tester.tap(find.byKey(const ValueKey('trading-start-stop')));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Running: waiting for the next moving-average cross'),
-        findsOneWidget,
-      );
+      expect(find.text('Running: waiting for the next signal'), findsOneWidget);
       expect(find.text('Stop bot'), findsOneWidget);
 
       await tester.ensureVisible(
@@ -235,6 +265,14 @@ void main() {
       expect(sent.containsKey('/trading/close-all'), isFalse);
 
       await tester.enterText(find.byKey(const ValueKey('trading-fast')), '5');
+      expect((sent.containsKey('/trading/bot')), isFalse);
+      await tester.ensureVisible(find.byKey(const ValueKey('trading-rule')));
+      await tester.tap(find.byKey(const ValueKey('trading-rule')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Every candle: trade the last candle direction').last,
+      );
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('trading-save-bot')),
       );
@@ -242,6 +280,31 @@ void main() {
       await tester.pumpAndSettle();
       expect((sent['/trading/bot'] as Map)['fast'], 5);
       expect((sent['/trading/bot'] as Map)['lot'], 0.01);
+      expect((sent['/trading/bot'] as Map)['rule'], 'every_candle');
+      expect((sent['/trading/bot'] as Map)['orders_per_signal'], 1);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('trading-backtest')),
+      );
+      await tester.tap(find.byKey(const ValueKey('trading-backtest')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('trend filter'), findsWidgets);
+      expect(find.text('ATR × 1.5 / × 2.0'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('trading-use-0')));
+      await tester.tap(find.byKey(const ValueKey('trading-use-0')));
+      await tester.pumpAndSettle();
+      expect(sent.containsKey('/trading/backtest'), isTrue);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('trading-save-bot')),
+      );
+      await tester.tap(find.byKey(const ValueKey('trading-save-bot')));
+      await tester.pumpAndSettle();
+      final used = sent['/trading/bot'] as Map;
+      expect(
+        [used['rule'], used['timeframe'], used['stops'], used['fast']],
+        ['trend_cross', 'M5', 'atr', 9],
+      );
+      expect([used['atr_stop'], used['atr_profit']], [1.5, 2.0]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

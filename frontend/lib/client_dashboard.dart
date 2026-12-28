@@ -19,6 +19,7 @@ class ClientDashboard extends StatefulWidget {
   final Map<String, dynamic> account;
   final int selectedTab;
   final bool busy;
+  final bool embedded;
   final String? error, message;
   final Future<void> Function() onRefresh;
   final Future<void> Function() onSignOut;
@@ -29,6 +30,7 @@ class ClientDashboard extends StatefulWidget {
     required this.account,
     required this.selectedTab,
     required this.busy,
+    this.embedded = false,
     this.error,
     this.message,
     required this.onRefresh,
@@ -74,7 +76,13 @@ class ClientDashboardState extends State<ClientDashboard> {
     if (expiry == null) return '—';
     final duration = expiry!.difference(DateTime.now());
     if (duration.isNegative) return tr('Expired');
-    return '${duration.inDays}d ${duration.inHours % 24}h ${duration.inMinutes % 60}m';
+    final units = switch (appLanguage.value) {
+      AppLanguage.english => ('d', 'h', 'm'),
+      AppLanguage.badini => ('ڕ', 'د', 'خ'),
+      AppLanguage.arabic => ('ي', 'س', 'د'),
+      AppLanguage.sorani => ('ڕ', 'ک', 'خ'),
+    };
+    return '${duration.inDays}${units.$1} ${duration.inHours % 24}${units.$2} ${duration.inMinutes % 60}${units.$3}';
   }
 
   String get expiryLabel {
@@ -137,7 +145,7 @@ class ClientDashboardState extends State<ClientDashboard> {
                     '${detail(payment['amount'])} ${detail(payment['currency'])}',
                   ),
                   subtitle: Text(
-                    '${tr('Payment status')}: ${detail(payment['status']).replaceAll('_', ' ')}',
+                    '${tr('Payment status')}: ${tr(detail(payment['status']).replaceAll('_', ' '))}',
                   ),
                 ),
             ],
@@ -170,8 +178,10 @@ class ClientDashboardState extends State<ClientDashboard> {
                 ),
               ),
               const SizedBox(width: 8),
-              const LanguageSelector(),
-              const ThemeToggle(),
+              if (!widget.embedded) ...[
+                const LanguageSelector(),
+                const ThemeToggle(),
+              ],
               IconButton.filledTonal(
                 tooltip: tr('Sign out'),
                 onPressed: widget.busy ? null : widget.onSignOut,
@@ -189,7 +199,10 @@ class ClientDashboardState extends State<ClientDashboard> {
                     children: [
                       Text(
                         tr('Welcome back'),
-                        style: TextStyle(color: clientMuted, fontSize: 13),
+                        style: TextStyle(
+                          color: clientMutedFor(context),
+                          fontSize: 13,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -223,7 +236,10 @@ class ClientDashboardState extends State<ClientDashboard> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(tr(label), style: TextStyle(color: clientMuted, fontSize: 12)),
+          Text(
+            tr(label),
+            style: TextStyle(color: clientMutedFor(context), fontSize: 12),
+          ),
           const SizedBox(height: 5),
           Text(
             value,
@@ -262,10 +278,10 @@ class ClientDashboardState extends State<ClientDashboard> {
 
   Widget subscription(BuildContext context) {
     final statusColor = expired
-        ? clientColor(0xffff8294, 0xffb4233d)
+        ? clientColor(0xffff8294, 0xffb4233d, context: context)
         : expiry == null
-        ? clientMuted
-        : clientColor(0xff69efc5, 0xff087858);
+        ? clientMutedFor(context)
+        : clientColor(0xff69efc5, 0xff087858, context: context);
     return ClientGlass(
       key: accountKey,
       child: Column(
@@ -276,10 +292,14 @@ class ClientDashboardState extends State<ClientDashboard> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: clientCyan.withValues(alpha: .1),
+                  color: clientCyanFor(context).withValues(alpha: .1),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(Icons.wifi_rounded, color: clientCyan, size: 22),
+                child: Icon(
+                  Icons.wifi_rounded,
+                  color: clientCyanFor(context),
+                  size: 22,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -293,7 +313,7 @@ class ClientDashboardState extends State<ClientDashboard> {
           const SizedBox(height: 22),
           Text(
             tr('Service profile'),
-            style: TextStyle(color: clientMuted, fontSize: 12),
+            style: TextStyle(color: clientMutedFor(context), fontSize: 12),
           ),
           const SizedBox(height: 6),
           Text(
@@ -347,6 +367,13 @@ class ClientDashboardState extends State<ClientDashboard> {
           const Divider(height: 36),
           detailGrid([
             (
+              'Account balance',
+              widget.account['balance'] == null
+                  ? tr('Unavailable')
+                  : '${widget.account['balance']} ${widget.account['currency'] ?? ''}'
+                        .trim(),
+            ),
+            (
               'Recharge cost',
               '${detail(widget.account['recharge_cost'])} ${widget.account['currency'] ?? ''}'
                   .trim(),
@@ -381,7 +408,11 @@ class ClientDashboardState extends State<ClientDashboard> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
-            const AppText('Stay connected with a PIN or FIB Bank.'),
+            AppText(
+              widget.embedded
+                  ? 'Choose a package and pay with FIB Bank.'
+                  : 'Stay connected with a PIN or FIB Bank.',
+            ),
             const SizedBox(height: 20),
             widget.recharge(context),
           ],
@@ -421,7 +452,9 @@ class ClientDashboardState extends State<ClientDashboard> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: clientDashboardTheme(),
+    data: clientDashboardTheme(
+      brightness: widget.embedded ? Theme.of(context).brightness : null,
+    ),
     child: Builder(
       builder: (context) => Scaffold(
         body: Container(
@@ -429,7 +462,10 @@ class ClientDashboardState extends State<ClientDashboard> {
             gradient: RadialGradient(
               center: Alignment.topRight,
               radius: 1.4,
-              colors: [clientColor(0xff13375d, 0xffe0efff), clientNavy],
+              colors: [
+                clientColor(0xff13375d, 0xffe0efff, context: context),
+                clientNavyFor(context),
+              ],
               stops: [0, .75],
             ),
           ),
@@ -449,11 +485,15 @@ class ClientDashboardState extends State<ClientDashboard> {
                           vertical: 8,
                         ),
                         child: Text(
-                          widget.error ?? widget.message!,
+                          tr(widget.error ?? widget.message!),
                           style: TextStyle(
                             color: widget.error != null
-                                ? clientColor(0xffff8294, 0xffb4233d)
-                                : clientCyan,
+                                ? clientColor(
+                                    0xffff8294,
+                                    0xffb4233d,
+                                    context: context,
+                                  )
+                                : clientCyanFor(context),
                           ),
                         ),
                       ),
@@ -488,7 +528,11 @@ class ClientDashboardState extends State<ClientDashboard> {
                     decoration: BoxDecoration(
                       border: Border(
                         top: BorderSide(
-                          color: clientColor(0xff234563, 0xffcddce9),
+                          color: clientColor(
+                            0xff234563,
+                            0xffcddce9,
+                            context: context,
+                          ),
                         ),
                       ),
                     ),
@@ -502,8 +546,16 @@ class ClientDashboardState extends State<ClientDashboard> {
                         height: 72,
                         elevation: 0,
                         maintainBottomViewPadding: true,
-                        backgroundColor: clientColor(0xff091a2d, 0xffffffff),
-                        indicatorColor: clientColor(0xff1d466c, 0xffd4e8fc),
+                        backgroundColor: clientColor(
+                          0xff091a2d,
+                          0xffffffff,
+                          context: context,
+                        ),
+                        indicatorColor: clientColor(
+                          0xff1d466c,
+                          0xffd4e8fc,
+                          context: context,
+                        ),
                         selectedIndex: widget.selectedTab,
                         onDestinationSelected: widget.onTab,
                         labelBehavior:

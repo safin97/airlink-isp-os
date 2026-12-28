@@ -1,7 +1,7 @@
 name: airlink_isp_os
 description: AirLink ISP OS network operations dashboard
 publish_to: none
-version: 0.1.59+60
+version: 0.1.60+61
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
@@ -9,6 +9,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  file_picker: ^13.6.3
   http: ^1.4.0
   flutter_map: ^8.2.0
   latlong2: ^0.9.1
@@ -16,15 +19,21 @@ dependencies:
   url_launcher: ^6.3.2
   ttlock_flutter:
     path: vendor/ttlock_flutter
+  zos:
+    path: packages/zos
   permission_handler: ^13.0.2
   flutter_secure_storage: ^11.2.0
   lucide_icons_flutter: ^4.0.3
   xterm: ^4.0.0
+  webview_flutter: ^4.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  integration_test:
+    sdk: flutter
 flutter:
   uses-material-design: true
   assets:
     - assets/branding/
+    - assets/promotions/

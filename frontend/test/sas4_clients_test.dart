@@ -459,6 +459,9 @@ void main() {
       );
       final api = Api(
         client: MockClient((request) async {
+          if (request.url.path.endsWith('/user-actions')) {
+            return http.Response('{"actions":{},"bulk_actions":[]}', 200);
+          }
           if (request.url.path.endsWith('/sas4')) {
             return http.Response('{"configured":true}', 200);
           }

@@ -618,3 +618,55 @@ def test_phone_only_mode_requires_phone_and_fixed_code_without_username_or_ip_lo
     assert shared_phone_login(client).status_code == 200
     assert client.get('/api/client/account').json()['username'] == 'subscriber'
     assert client.get('/api/auth/me').status_code == 401
+
+
+@pytest.mark.parametrize('value,expected', [('12500.50', '12500.50'), ('-5000', '-5000'), (0, '0'), (None, None), ('NaN', None), (True, None), ('secret', None)])
+def test_customer_balance_is_validated(value, expected):
+    assert portal.customer_balance({'balance': value, 'manager_balance': 'PRIVATE'}) == expected
+
+
+def test_account_returns_only_own_balance(client, owner, configured, monkeypatch):
+    monkeypatch.setattr(portal, 'validate_customer', lambda *args: {
+        'id': 7, 'username': 'subscriber', 'enabled': 1, 'balance': '12000',
+        'manager_balance': 'PRIVATE-MANAGER-BALANCE', 'password': 'PRIVATE',
+    })
+    login(client)
+    response = client.get('/api/client/account')
+    assert response.status_code == 200
+    assert response.json()['balance'] == '12000'
+    assert 'PRIVATE' not in response.text
+
+
+def test_public_packages_exposes_only_retail_fields(client, owner, configured, monkeypatch):
+    from airlink import fib_stock
+    monkeypatch.setattr(fib_stock, 'catalog', lambda *args: {'currency': 'IQD', 'items': [{
+        'name': 'AirLink Plus', 'price_iqd': '25000', 'stock_status': 'check_required',
+        'profile_id': 98, 'pin': 'PRIVATE', 'cost': 'PRIVATE', 'manager': 'PRIVATE',
+    }]})
+    response = client.get('/api/client/packages')
+    assert response.status_code == 200
+    assert response.json() == {'currency': 'IQD', 'items': [{
+        'name': 'AirLink Plus', 'price_iqd': '25000', 'stock_status': 'check_required',
+    }]}
+    assert client.get('/api/client/account').status_code == 401
+    assert client.get('/api/client/cards').status_code == 401
+    assert client.post('/api/client/recharge', headers=HEADERS, json={}).status_code == 401
+
+
+
+def test_preview_without_payment_processing_disables_bank_checkout(client, owner, configured, monkeypatch):
+    monkeypatch.setattr(portal, 'bank_payments_enabled', False)
+    monkeypatch.setattr(payments, 'payment_methods', lambda *args: [{'provider': 'fib', 'configured': True}])
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Bank checkout must not create a charge without processing')
+    monkeypatch.setattr(payments, 'begin_payment', forbidden)
+    login(client)
+    account = client.get('/api/client/account').json()
+    assert account['can_recharge'] is True
+    assert account['bank_payments_available'] is False
+    assert account['fib_configured'] is False
+    response = client.post('/api/client/payments', headers=HEADERS, json={
+        'transaction_id': 'a' * 32, 'expected_profile_id': 3,
+        'expected_amount': '25000', 'radius_card_id': 42, 'radius_series': 'TEST',
+    })
+    assert response.status_code == 503

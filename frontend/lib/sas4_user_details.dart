@@ -14,11 +14,13 @@ class Sas4UserDetails extends StatefulWidget {
   final Api api;
   final int userId;
   final bool showSessions;
+  final bool startEditing;
   const Sas4UserDetails({
     super.key,
     required this.api,
     required this.userId,
     this.showSessions = false,
+    this.startEditing = false,
   });
   @override
   State<Sas4UserDetails> createState() => _Sas4UserDetailsState();
@@ -46,6 +48,7 @@ class _Sas4UserDetailsState extends State<Sas4UserDetails>
   void initState() {
     super.initState();
     sessionsExpanded = widget.showSessions;
+    editing = widget.startEditing && canEdit;
     load();
     refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!loading &&

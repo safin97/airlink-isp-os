@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'language_storage.dart';
 import 'translations.dart';
 import 'client_badini.dart';
+import 'client_arabic.dart';
+import 'airlink_promo_words.dart';
 import 'app_theme.dart';
 
 enum AppLanguage {
   english('en', 'English'),
   badini('ku', 'کوردی (بادینی)'),
-  arabic('ar', 'العربية');
+  arabic('ar', 'العربية'),
+  sorani('ckb', 'کوردی (سۆرانی)');
 
   const AppLanguage(this.code, this.label);
   final String code;
@@ -15,12 +19,21 @@ enum AppLanguage {
   bool get rtl => this != english;
 }
 
-final appLanguage = ValueNotifier<AppLanguage>(
-  AppLanguage.values.firstWhere(
-    (language) => language.code == readLanguage(),
-    orElse: () => AppLanguage.english,
-  ),
+AppLanguage _languageFor(String? code) => AppLanguage.values.firstWhere(
+  (language) => language.code == code,
+  orElse: () => AppLanguage.english,
 );
+
+final appLanguage = ValueNotifier<AppLanguage>(_languageFor(readLanguage()));
+StreamSubscription<String?>? _languageSubscription;
+
+Future<void> initializeAppLanguage() async {
+  await initializeLanguageStorage();
+  appLanguage.value = _languageFor(readLanguage());
+  _languageSubscription ??= languageChanges().listen((code) {
+    appLanguage.value = _languageFor(code);
+  });
+}
 
 void setAppLanguage(AppLanguage language) {
   writeLanguage(language.code);
@@ -31,10 +44,19 @@ void setAppLanguage(AppLanguage language) {
 String tr(String text) {
   final language = appLanguage.value;
   if (language == AppLanguage.english) return text;
+  final promo = airlinkPromoWords[text];
+  if (promo != null) {
+    return promo[switch (language) {
+      AppLanguage.badini => 0,
+      AppLanguage.sorani => 1,
+      _ => 2,
+    }];
+  }
+  if (language == AppLanguage.sorani) return text;
   if (language == AppLanguage.badini) {
     return translations[text]?[0] ?? clientBadini[text] ?? text;
   }
-  return translations[text]?[1] ?? text;
+  return translations[text]?[1] ?? clientArabic[text] ?? text;
 }
 
 /// Rebuild language and style without recreating controllers or loading data.
@@ -93,13 +115,16 @@ class AppText extends StatelessWidget {
 }
 
 class LanguageSelector extends StatelessWidget {
-  const LanguageSelector({super.key});
+  const LanguageSelector({super.key, this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<AppLanguage>(
     valueListenable: appLanguage,
     builder: (context, language, child) => PopupMenuButton<AppLanguage>(
-      key: const ValueKey('language-selector'),
+      key: ValueKey(
+        compact ? 'workspace-language-selector' : 'language-selector',
+      ),
       tooltip: tr('Language'),
       initialValue: language,
       onSelected: setAppLanguage,
@@ -115,27 +140,34 @@ class LanguageSelector extends StatelessWidget {
             ),
           )
           .toList(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.language, size: 20),
-            const SizedBox(width: 6),
-            Text(
-              MediaQuery.sizeOf(context).width < 600
-                  ? switch (language) {
-                      AppLanguage.english => 'EN',
-                      AppLanguage.badini => 'کوردی',
-                      AppLanguage.arabic => 'العربية',
-                    }
-                  : language.label,
-              style: const TextStyle(fontSize: 13),
+      child: compact
+          ? const SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(Icons.language, size: 22),
+            )
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.language, size: 20),
+                  const SizedBox(width: 6),
+                  Text(
+                    MediaQuery.sizeOf(context).width < 600
+                        ? switch (language) {
+                            AppLanguage.english => 'EN',
+                            AppLanguage.badini => 'کوردی',
+                            AppLanguage.arabic => 'العربية',
+                            AppLanguage.sorani => 'سۆرانی',
+                          }
+                        : language.label,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  const Icon(Icons.arrow_drop_down, size: 18),
+                ],
+              ),
             ),
-            const Icon(Icons.arrow_drop_down, size: 18),
-          ],
-        ),
-      ),
     ),
   );
 }

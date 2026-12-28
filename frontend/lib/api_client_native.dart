@@ -4,7 +4,7 @@ import 'package:http/io_client.dart';
 import 'mobile_session.dart';
 
 // Preserve the existing HttpOnly refresh-cookie protocol on native platforms.
-// Only the configured HTTPS origin and /api/auth path receive the cookie.
+// Staff and customer cookies are stored separately and sent only to their API paths.
 class NativeApiClient extends http.BaseClient {
   final http.Client inner;
   NativeApiClient({http.Client? inner}) : inner = inner ?? IOClient();
@@ -19,19 +19,23 @@ class NativeApiClient extends http.BaseClient {
     }
     request.followRedirects = false;
     final auth = request.url.path.startsWith('/api/auth/');
-    final storageKey = 'airlink.refresh.$origin';
-    if (auth) {
+    final customer = request.url.path.startsWith('/api/client/');
+    final cookieName = customer ? 'airlink_client' : 'airlink_refresh';
+    final storageKey = customer
+        ? 'airlink.customer.$origin'
+        : 'airlink.refresh.$origin';
+    if (auth || customer) {
       final cookie = await mobileSecrets.read(key: storageKey);
       if (cookie != null) {
-        request.headers[HttpHeaders.cookieHeader] = 'airlink_refresh=$cookie';
+        request.headers[HttpHeaders.cookieHeader] = '$cookieName=$cookie';
       }
     }
     final response = await inner.send(request);
-    if (auth) {
+    if (auth || customer) {
       final header = response.headers[HttpHeaders.setCookieHeader];
       if (header != null) {
         final cookie = Cookie.fromSetCookieValue(header);
-        if (cookie.name == 'airlink_refresh') {
+        if (cookie.name == cookieName) {
           if (cookie.value.isEmpty || cookie.maxAge == 0) {
             await mobileSecrets.delete(key: storageKey);
           } else {
@@ -50,5 +54,6 @@ class NativeApiClient extends http.BaseClient {
 http.Client createApiClient() => NativeApiClient();
 
 Future<void> clearNativeSession() => mobileSecrets.delete(
-  key: 'airlink.refresh.${mobileServer ?? const String.fromEnvironment('API_BASE')}',
+  key:
+      'airlink.refresh.${mobileServer ?? const String.fromEnvironment('API_BASE')}',
 );

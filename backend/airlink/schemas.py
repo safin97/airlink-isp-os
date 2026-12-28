@@ -19,7 +19,9 @@ def ip(value):
 
 class Login(Strict):
     username: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
-    password: str = Field(min_length=1, max_length=128)
+    # Login verifies the supplied value against the stored hash. Setup and
+    # account creation still apply their separate strong-password validators.
+    password: str = Field(max_length=128)
 
 
 class Setup(Login):

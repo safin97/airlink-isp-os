@@ -25,8 +25,8 @@ from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
 from . import system_terminal, remote_ssh, service_controls, performance_settings, sas4_sessions
-from . import analytics_cache, trading
-from . import sas4_export
+from . import analytics_cache, trading, zos, zos_vehicles, zos_advertisements
+from . import sas4_export, sas4_managers, sas4_manager_actions, sas4_user_actions
 from .models import DeviceTelemetrySnapshot
 from .customer_probes import service as customer_probe_service
 from .customer_collector import service as customer_collector_service
@@ -104,6 +104,9 @@ app.include_router(twilio_whatsapp.router)
 app.include_router(sas4.router)
 app.include_router(sas4_export.router)
 app.include_router(sas4_reports.router)
+app.include_router(sas4_managers.router)
+app.include_router(sas4_manager_actions.router)
+app.include_router(sas4_user_actions.router)
 app.include_router(payments.router)
 app.include_router(card_system.router)
 app.include_router(client_portal.router)
@@ -111,6 +114,11 @@ app.include_router(client_portal.settings_router)
 app.include_router(access_roles.router)
 app.include_router(system_terminal.router)
 app.include_router(trading.router)
+app.include_router(zos.router)
+app.include_router(zos_advertisements.router)
+app.include_router(zos_advertisements.os_router)
+app.include_router(zos_vehicles.router)
+app.add_middleware(zos_vehicles.VehicleUploadLimitMiddleware)
 app.include_router(remote_ssh.router)
 app.include_router(service_controls.router)
 app.include_router(performance_settings.router)
@@ -127,6 +135,10 @@ async def headers(request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def safe_device_login_validation(request, exc):
+    if request.url.path.startswith('/api/integrations/sas4/user-actions'):
+        return JSONResponse(status_code=422, content={'detail': 'Check the user form values and try again.'})
+    if request.url.path.startswith('/api/integrations/sas4/managers'):
+        return JSONResponse(status_code=422, content={'detail': 'Check the manager form values and try again.'})
     if request.url.path == '/api/users' or request.url.path.startswith('/api/users/'):
         # Account forms can include both login and remote connection passwords.
         # Preserve field errors without echoing rejected credentials or objects.
@@ -136,6 +148,11 @@ async def safe_device_login_validation(request, exc):
     if request.url.path.startswith(('/api/system/terminal', '/api/system/ssh')):
         return JSONResponse(status_code=422, content={'detail': 'Invalid remote access request'},
                             headers={'Cache-Control': 'no-store'})
+    if request.url.path.startswith('/api/zos'):
+        # Sign-in forms carry passwords; never echo the rejected input.
+        return JSONResponse(status_code=422, content={'detail': [
+            {key: error[key] for key in ('loc', 'msg', 'type')}
+            for error in exc.errors()]}, headers={'Cache-Control': 'no-store'})
     if request.url.path.startswith('/api/client'):
         return JSONResponse(status_code=422, content={'detail': 'Check the sign-in or recharge details and try again.'})
     if request.url.path.startswith('/api/card-system'):
@@ -1473,6 +1490,22 @@ app.include_router(telegram.router)
 
 @app.get('/', include_in_schema=False)
 @app.get('/airlink', include_in_schema=False)
+@app.get('/KSS', include_in_schema=False)  # KSS business app launcher.
+@app.get('/kss', include_in_schema=False)
+@app.get('/KSS/office', include_in_schema=False)  # Transport office; KSS keeps its own sign-in.
+@app.get('/kss/office', include_in_schema=False)
+@app.get('/KSS/customer', include_in_schema=False)  # Customer app launcher.
+@app.get('/kss/customer', include_in_schema=False)
+@app.get('/KSS/customer/zos', include_in_schema=False)  # Transport customer experience.
+@app.get('/kss/customer/zos', include_in_schema=False)
+@app.get('/KSS/airlink-company', include_in_schema=False)
+@app.get('/kss/airlink-company', include_in_schema=False)
+@app.get('/KSS/customer/airlink-company', include_in_schema=False)
+@app.get('/kss/customer/airlink-company', include_in_schema=False)
+@app.get('/KSS/driver', include_in_schema=False)  # Driver phone page.
+@app.get('/kss/driver', include_in_schema=False)
+@app.get('/KSS/bus', include_in_schema=False)  # Bus GPS link page.
+@app.get('/kss/bus', include_in_schema=False)
 def web_page():
     from pathlib import Path
     from fastapi.responses import FileResponse
@@ -1480,6 +1513,24 @@ def web_page():
     if not path.is_file():
         raise HTTPException(503, 'AirLink web build is unavailable')
     return FileResponse(path, media_type='text/html')
+
+
+# KSS used to live at /ZOS. Saved links, bookmarks and bus GPS links still work.
+KSS_PAGES = ('', '/office', '/customer', '/customer/zos', '/airlink-company', '/customer/airlink-company',
+             '/driver', '/bus')
+
+
+def old_zos_address(request: Request):
+    from fastapi.responses import RedirectResponse
+    target = '/KSS' + request.url.path[4:]
+    if request.url.query:
+        target += '?' + request.url.query
+    return RedirectResponse(target, status_code=308)
+
+
+for _page in KSS_PAGES:
+    for _old in ('/ZOS', '/zos'):
+        app.add_api_route(_old + _page, old_zos_address, methods=['GET'], include_in_schema=False)
 
 
 @app.get('/client', include_in_schema=False)
