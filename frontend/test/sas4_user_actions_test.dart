@@ -82,8 +82,9 @@ class Harness {
             );
       }
       gets.add(request.url);
-      if (request.url.path == '/api/integrations/sas4')
+      if (request.url.path == '/api/integrations/sas4') {
         return http.Response('{"configured":true}', 200);
+      }
       if (request.url.path == '/api/integrations/sas4/user-actions') {
         return http.Response(
           jsonEncode({
