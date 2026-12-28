@@ -191,3 +191,42 @@ def test_airlink_os_owner_manages_the_same_packages(client, owner):
     assert client.get(path, headers=owner).json()['packages'][0]['enabled'] is True
     assert client.delete(f"{path}/{row['id']}?version=2", headers=owner).status_code == 204
     assert client.get('/api/zos/airlink/offers').json()['packages'] == []
+
+
+def test_kit_offer_migration_adds_the_offer_once_and_never_overwrites(client):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from airlink.airlink_offer_seed import DEFAULT_OFFER, DEFAULT_OFFER_ID
+    from airlink.db import SessionLocal, engine
+    from airlink.models import ZosAdvertisement, ZosSetting
+    path = Path(__file__).resolve().parents[1] / 'database/versions/c9e1f3a5b7d9_airlink_kit_offer.py'
+    spec = importlib.util.spec_from_file_location('kit_offer_migration', path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.OFFER == DEFAULT_OFFER
+
+    def upgrade():
+        with engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            migration.upgrade()
+
+    # A server without the offer gets it, switched on, and the public page shows it.
+    upgrade()
+    offers = client.get('/api/zos/airlink/offers').json()['offers']
+    assert [o['id'] for o in offers] == [DEFAULT_OFFER_ID]
+    assert offers[0]['title']['en'] == 'Complete Internet Kit' and offers[0]['price_iqd'] == 65000
+    with SessionLocal() as db:
+        assert db.get(ZosSetting, 'airlink_offer_seeded').value == '1'
+        # The owner edits it, then deletes it: running again never changes or restores it.
+        row = db.get(ZosAdvertisement, DEFAULT_OFFER_ID)
+        row.content = {**row.content, 'price_iqd': 60000}
+        db.commit()
+    upgrade()
+    with SessionLocal() as db:
+        assert db.get(ZosAdvertisement, DEFAULT_OFFER_ID).content['price_iqd'] == 60000
+        db.delete(db.get(ZosAdvertisement, DEFAULT_OFFER_ID))
+        db.commit()
+    upgrade()
+    assert client.get('/api/zos/airlink/offers').json()['offers'] == []
