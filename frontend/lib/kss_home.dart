@@ -51,6 +51,37 @@ class _KssHomeState extends State<KssHome> {
   List<WorkspaceAppDefinition> get apps => widget.apps
       .where((a) => a.supportedLanguages.contains(appLanguage.value.code))
       .toList();
+
+  List<Map<String, dynamic>> get serviceTiles {
+    final sections = widget.sections
+        .where((s) => s.supportedLanguages.contains(appLanguage.value.code))
+        .toList();
+    final sectionIds = sections.map((s) => s.id).toSet();
+    final chosen = widget.session.preferences['shortcuts'] as List? ?? [];
+    final shownSections = <String>{};
+    final rows = <Map<String, dynamic>>[];
+    for (final row in shortcuts) {
+      if (row['action'] == 'section') {
+        final id = '${row['app_id']}';
+        if (sectionIds.contains(id) && shownSections.add(id)) rows.add(row);
+      } else if (chosen.isEmpty || chosen.contains(row['id'])) {
+        rows.add(row);
+      }
+    }
+    // Services always includes the available sections, including newly added
+    // ones. Saved shortcut choices still apply to the additional quick actions.
+    for (final section in sections) {
+      if (!shownSections.add(section.id)) continue;
+      rows.add({
+        'id': section.id,
+        'name': {'en': tr(section.title)},
+        'app_id': section.id,
+        'action': 'section',
+      });
+    }
+    return rows;
+  }
+
   @override
   void dispose() {
     search.dispose();
@@ -143,11 +174,12 @@ class _KssHomeState extends State<KssHome> {
 
   Future<void> customize() async {
     if (!await widget.session.signIn(context) || !mounted) return;
+    final choices = shortcuts.where((s) => s['action'] != 'section').toList();
     var selected = {
       for (final id in (widget.session.preferences['shortcuts'] as List? ?? []))
         '$id',
     };
-    if (selected.isEmpty) selected = shortcuts.map((s) => '${s['id']}').toSet();
+    if (selected.isEmpty) selected = choices.map((s) => '${s['id']}').toSet();
     final result = await showDialog<List<String>>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -159,7 +191,7 @@ class _KssHomeState extends State<KssHome> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final row in shortcuts)
+                  for (final row in choices)
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(_shortcutTitle(row)),
@@ -182,7 +214,7 @@ class _KssHomeState extends State<KssHome> {
             FilledButton(
               onPressed: () => Navigator.pop(
                 context,
-                shortcuts
+                choices
                     .where((r) => selected.contains(r['id']))
                     .map((r) => '${r['id']}')
                     .toList(),
@@ -247,10 +279,7 @@ class _KssHomeState extends State<KssHome> {
     },
   );
   Widget home(BuildContext context) {
-    final chosen = (widget.session.preferences['shortcuts'] as List? ?? []);
-    final tiles = chosen.isEmpty
-        ? shortcuts
-        : shortcuts.where((s) => chosen.contains(s['id'])).toList();
+    final tiles = serviceTiles;
     final popular = [
       for (final id in widget.config['popular'] as List? ?? [])
         ...shortcuts.where((s) => s['id'] == id),
@@ -353,10 +382,16 @@ class _KssHomeState extends State<KssHome> {
                                     itemBuilder: (context, i) {
                                       final row = tiles[i];
                                       return _Shortcut(
+                                        key: ValueKey(
+                                          'kss-home-service-${row['id']}',
+                                        ),
                                         row: row,
-                                        app: widget.apps
-                                            .where((a) => a.id == row['app_id'])
-                                            .firstOrNull,
+                                        app:
+                                            [...widget.apps, ...widget.sections]
+                                                .where(
+                                                  (a) => a.id == row['app_id'],
+                                                )
+                                                .firstOrNull,
                                         onTap: () => openShortcut(row),
                                       );
                                     },
@@ -832,7 +867,12 @@ Widget _comingSoonLabel() => Builder(
 };
 
 class _Shortcut extends StatelessWidget {
-  const _Shortcut({required this.row, required this.app, required this.onTap});
+  const _Shortcut({
+    super.key,
+    required this.row,
+    required this.app,
+    required this.onTap,
+  });
   final Map<String, dynamic> row;
   final WorkspaceAppDefinition? app;
   final VoidCallback onTap;
