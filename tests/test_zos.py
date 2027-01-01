@@ -38,8 +38,14 @@ def boss(client, owner):
     return bearer(r.json()['token'])
 
 
+# What these tests' owner ticks for a manager; new managers start with nothing.
+MANAGER_PAGES = ['map', 'orders', 'send', 'drivers', 'add_drivers', 'prices', 'buses']
+
+
 def office_account(client, boss, role, username, permissions=None, bus_id=None):
     body = {'name': username.title(), 'username': username, 'password': 'first-pass-1', 'role': role}
+    if permissions is None and role == 'manager':
+        permissions = MANAGER_PAGES
     if permissions is not None:
         body['permissions'] = permissions
     if bus_id is not None:
@@ -959,3 +965,52 @@ def test_bus_route_preview_follows_roads_without_saving(client, boss, monkeypatc
     monkeypatch.setattr(zos, 'road_path', lambda stations: None)
     assert client.post(path, headers=boss, json={'points': points}).status_code == 502
     assert client.get('/api/zos/bus-lines', headers=boss).json()['lines'] == []
+
+
+def test_a_new_manager_can_create_apps_with_no_transport_permissions(client, boss):
+    r = client.post('/api/zos/staff', headers=boss, json={
+        'name': 'Hawre', 'username': 'hawre', 'password': 'first-pass-1', 'role': 'manager'})
+    assert r.status_code == 201 and r.json()['permissions'] == []
+    token = bearer(client.post('/api/zos/login', json={'username': 'hawre', 'password': 'first-pass-1'}).json()['token'])
+    client.post('/api/zos/password', headers=token, json={'current': 'first-pass-1', 'password': 'second-pass-2'})
+    me = client.get('/api/zos/me', headers=token).json()
+    assert me['permissions'] == [] and me['kss_apps'] is True
+    for path in ['/api/zos/cars', '/api/zos/orders', '/api/zos/drivers', '/api/zos/prices']:
+        assert client.get(path, headers=token).status_code == 403, path
+    # Assigning an existing app keeps the manager's access to KSS Apps.
+    client.put('/api/zos/kss/apps/manage', headers=boss, json={'apps': [
+        {'id': 'airlink-company', 'mode': 'built-in'}, {'id': 'zos', 'mode': 'built-in'},
+        {'id': 'shop', 'mode': 'items', 'name': {'en': 'Shop', 'ku': '', 'ckb': '', 'ar': ''}}]})
+    client.put('/api/zos/kss/apps/managers', headers=boss, json={'managers': {r.json()['id']: ['shop']}})
+    assert client.get('/api/zos/me', headers=token).json()['kss_apps'] is True
+    assert client.get('/api/zos/me', headers=boss).json()['kss_apps'] is True
+
+
+def test_driver_turns_gps_off_and_on(client, boss):
+    driver_id, token = ready_driver(client, boss)
+    cars = {c['id']: c for c in client.get('/api/zos/cars', headers=boss).json()['cars']}
+    assert cars[driver_id]['status'] == 'free'
+    assert client.post('/api/zos/driver/location/stop', headers=token).status_code == 200
+    cars = {c['id']: c for c in client.get('/api/zos/cars', headers=boss).json()['cars']}
+    assert cars[driver_id]['status'] == 'stopped'  # hidden from orders
+    assert client.post('/api/zos/driver/location', headers=token, json=CENTRE).status_code == 200
+    cars = {c['id']: c for c in client.get('/api/zos/cars', headers=boss).json()['cars']}
+    assert cars[driver_id]['status'] == 'free'
+    assert client.post('/api/zos/driver/location/stop').status_code == 401
+
+
+def test_drivers_page_adds_a_bus_driver(client, boss):
+    bus = client.post('/api/zos/buses', headers=boss, json={'number': 'B-7', 'plate': 'P7'}).json()
+    _, manager = office_account(client, boss, 'manager', 'manager', permissions=['drivers', 'add_drivers'])
+    _, looker = office_account(client, boss, 'manager', 'looker', permissions=['drivers'])
+    assert [b['id'] for b in client.get('/api/zos/bus-drivers/buses', headers=manager).json()['buses']] == [bus['id']]
+    assert client.get('/api/zos/bus-drivers/buses', headers=looker).status_code == 403
+    body = {'name': 'Bus Ali', 'username': 'bus-ali', 'password': 'first-pass-1', 'bus_id': bus['id']}
+    assert client.post('/api/zos/bus-drivers', headers=looker, json=body).status_code == 403
+    assert client.post('/api/zos/bus-drivers', headers=manager, json={**body, 'bus_id': 'missing'}).status_code == 422
+    made = client.post('/api/zos/bus-drivers', headers=manager, json=body)
+    assert made.status_code == 201, made.text
+    assert made.json()['role'] == 'bus_driver' and made.json()['bus_id'] == bus['id'] and made.json()['permissions'] == []
+    assert client.post('/api/zos/bus-drivers', headers=manager, json=body).status_code == 409
+    login = client.post('/api/zos/login', json={'username': 'bus-ali', 'password': 'first-pass-1'})
+    assert login.status_code == 200 and login.json()['staff']['role'] == 'bus_driver'

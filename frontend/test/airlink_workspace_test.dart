@@ -126,6 +126,10 @@ void main() {
         // The AirLink Company account recharges only with FIB Bank.
         expect(find.byType(TextField), findsNothing);
         expect(find.text(tr('Recharge PIN')), findsNothing);
+        final openRecharge = find.byKey(const ValueKey('client-open-recharge'));
+        await tester.ensureVisible(openRecharge);
+        await tester.tap(openRecharge);
+        await tester.pumpAndSettle();
         expect(
           find.text(
             tr(

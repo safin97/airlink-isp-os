@@ -25,7 +25,7 @@ from .deye_monitor import service as deye_monitor_service
 from . import __version__, discovery, sas4, payments, tower_api, section_access, manager_places, access_roles, manager_parents, sas4_reports
 from . import card_system, client_portal, device_telemetry, ethernet_history
 from . import system_terminal, remote_ssh, service_controls, performance_settings, sas4_sessions
-from . import analytics_cache, trading, zos, zos_vehicles, zos_advertisements
+from . import analytics_cache, trading, zos, zos_vehicles, zos_advertisements, kss_ads, kss_apps, kss_flights, kss_orders
 from . import sas4_export, sas4_managers, sas4_manager_actions, sas4_user_actions
 from .models import DeviceTelemetrySnapshot
 from .customer_probes import service as customer_probe_service
@@ -51,7 +51,9 @@ cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_connect
 @asynccontextmanager
 async def lifespan(app):
     settings.validate()
+    taxi_dispatch = None if os.environ.get('AIRLINK_TESTING') == 'true' else asyncio.create_task(kss_taxi.dispatch_worker())
     task = None if os.environ.get('AIRLINK_TESTING') == 'true' else asyncio.create_task(payments.payment_worker())
+    wallet_payments = None if os.environ.get('AIRLINK_TESTING') == 'true' else asyncio.create_task(kss_wallet.funding_worker())
     customer_messages = None if os.environ.get('AIRLINK_TESTING') == 'true' else asyncio.create_task(customer_telegram.worker())
     twilio_whatsapp_messages = None if os.environ.get('AIRLINK_TESTING') == 'true' else asyncio.create_task(twilio_whatsapp.worker())
     if os.environ.get('AIRLINK_TESTING') != 'true':
@@ -63,6 +65,14 @@ async def lifespan(app):
     try:
         yield
     finally:
+        if wallet_payments:
+            wallet_payments.cancel()
+            with suppress(asyncio.CancelledError):
+                await wallet_payments
+        if taxi_dispatch:
+            taxi_dispatch.cancel()
+            with suppress(asyncio.CancelledError):
+                await taxi_dispatch
         if twilio_whatsapp_messages:
             twilio_whatsapp_messages.cancel()
             with suppress(asyncio.CancelledError):
@@ -116,6 +126,19 @@ app.include_router(system_terminal.router)
 app.include_router(trading.router)
 app.include_router(zos.router)
 app.include_router(zos_advertisements.router)
+app.include_router(kss_ads.router)
+app.include_router(kss_apps.router)
+app.include_router(kss_flights.router)
+app.include_router(kss_orders.router)
+from . import kss_superapp, kss_wallet, kss_services, kss_taxi, kss_internet, kss_bus
+app.include_router(kss_superapp.router)
+app.include_router(kss_wallet.router)
+from . import kss_wallet_withdrawals
+app.include_router(kss_wallet_withdrawals.router)
+app.include_router(kss_services.router)
+app.include_router(kss_taxi.router)
+app.include_router(kss_internet.router)
+app.include_router(kss_bus.router)
 app.include_router(zos_advertisements.os_router)
 app.include_router(zos_vehicles.router)
 app.add_middleware(zos_vehicles.VehicleUploadLimitMiddleware)
@@ -1492,6 +1515,8 @@ app.include_router(telegram.router)
 @app.get('/airlink', include_in_schema=False)
 @app.get('/KSS', include_in_schema=False)  # KSS business app launcher.
 @app.get('/kss', include_in_schema=False)
+@app.get('/KSS/manage', include_in_schema=False)  # KSS-wide management, outside Transport.
+@app.get('/kss/manage', include_in_schema=False)
 @app.get('/KSS/office', include_in_schema=False)  # Transport office; KSS keeps its own sign-in.
 @app.get('/kss/office', include_in_schema=False)
 @app.get('/KSS/customer', include_in_schema=False)  # Customer app launcher.
@@ -1506,6 +1531,9 @@ app.include_router(telegram.router)
 @app.get('/kss/driver', include_in_schema=False)
 @app.get('/KSS/bus', include_in_schema=False)  # Bus GPS link page.
 @app.get('/kss/bus', include_in_schema=False)
+@app.get('/KSS/admin', include_in_schema=False)  # The KSS owner's admin panel.
+@app.get('/kss/admin', include_in_schema=False)
+@app.get('/admin', include_in_schema=False)
 def web_page():
     from pathlib import Path
     from fastapi.responses import FileResponse
@@ -1516,8 +1544,8 @@ def web_page():
 
 
 # KSS used to live at /ZOS. Saved links, bookmarks and bus GPS links still work.
-KSS_PAGES = ('', '/office', '/customer', '/customer/zos', '/airlink-company', '/customer/airlink-company',
-             '/driver', '/bus')
+KSS_PAGES = ('', '/manage', '/office', '/customer', '/customer/zos', '/airlink-company', '/customer/airlink-company',
+             '/driver', '/bus', '/admin')
 
 
 def old_zos_address(request: Request):

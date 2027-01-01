@@ -15,7 +15,7 @@ from starlette.staticfiles import StaticFiles
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE_PARTS = ('', '/office', '/customer', '/customer/zos', '/driver', '/bus', '/airlink-company', '/customer/airlink-company')
+PAGE_PARTS = ('', '/manage', '/office', '/customer', '/customer/zos', '/driver', '/bus', '/airlink-company', '/customer/airlink-company')
 PAGES = {'/kss' + part for part in PAGE_PARTS}
 OLD_PAGES = {'/zos' + part for part in PAGE_PARTS}  # KSS's old address forwards to /KSS.
 STATIC_FILES = {
@@ -71,7 +71,8 @@ def create_app(web=ROOT / 'frontend/build/web', upstream='http://127.0.0.1:18080
         if '\\' in path or '%' in path or any(piece in ('.', '..') for piece in path.split('/')):
             return Response('Not found', status_code=404)
         customer = customer_route(url_path, request.method)
-        if customer and request.method == 'POST':
+        linked_internet = url_path.startswith('/api/zos/kss/internet/')
+        if (customer or linked_internet) and request.method == 'POST':
             origin = request.headers.get('origin')
             if (request.headers.get('x-airlink-request') != '1' or
                     (origin and (urlsplit(origin).scheme not in ('http', 'https') or
@@ -102,6 +103,11 @@ def create_app(web=ROOT / 'frontend/build/web', upstream='http://127.0.0.1:18080
                 if name in request.headers
             }
             headers['accept-encoding'] = 'identity'
+            if linked_internet:
+                headers['host'] = request.headers['host']
+                for name in ('origin', 'x-airlink-request'):
+                    if name in request.headers:
+                        headers[name] = request.headers[name]
             if customer:
                 headers.pop('authorization', None)
                 headers['host'] = request.headers['host']

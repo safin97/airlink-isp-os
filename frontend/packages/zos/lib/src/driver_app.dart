@@ -11,6 +11,7 @@ import 'driver_vehicle.dart';
 import 'customer_app.dart' show zosPhoneBar;
 import 'frame.dart';
 import 'models.dart';
+import 'taxi_tools.dart';
 import 'office.dart' show zosNewPasswordFields;
 import 'orders_page.dart' show money;
 import 'stars.dart';
@@ -625,6 +626,7 @@ class _DriverHomeState extends State<_DriverHome> {
     watch?.cancel();
     watch = null;
     gps = _Gps.off;
+    lastSent = null; // a new start sends its first point at once
   }
 
   Future<void> sendFix(ZosFix fix) async {
@@ -710,6 +712,16 @@ class _DriverHomeState extends State<_DriverHome> {
     setState(() => on ? startGps() : stopGps());
   });
 
+  /// GPS on or off while working. Off hides the car from the map and orders.
+  void shareLocation(bool on) => act(() async {
+    if (on) {
+      setState(startGps);
+      return;
+    }
+    await widget.client.call('/zos/driver/location/stop', method: 'POST');
+    if (mounted) setState(stopGps);
+  });
+
   void step(ZosOrder current, String action) => act(
     () => widget.client.call(
       '/zos/driver/orders/${current.id}/$action',
@@ -732,7 +744,7 @@ class _DriverHomeState extends State<_DriverHome> {
         ),
         ListTile(
           dense: true,
-          leading: const Icon(Icons.directions_car_outlined),
+          leading: DriverPhotoButton(client: widget.client),
           title: Text(
             '${widget.me['car']}',
             maxLines: 2,
@@ -821,23 +833,28 @@ class _DriverHomeState extends State<_DriverHome> {
         ),
       ),
       if (onDuty)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(
-            children: [
-              Icon(
-                gps == _Gps.sharing ? Icons.gps_fixed : Icons.gps_not_fixed,
-                color: gps == _Gps.sharing ? context.zosInk : context.zosMuted,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  context.zos('gps_${gps.name}'),
-                  key: const ValueKey('zos-gps-state'),
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
+        Semantics(
+          toggled: watch != null,
+          child: SwitchListTile(
+            key: const ValueKey('zos-gps-switch'),
+            value: watch != null,
+            onChanged: busy ? null : shareLocation,
+            activeThumbColor: ZosColors.black,
+            activeTrackColor: ZosColors.yellow,
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(
+              gps == _Gps.sharing ? Icons.gps_fixed : Icons.gps_not_fixed,
+              color: gps == _Gps.sharing ? context.zosInk : context.zosMuted,
+            ),
+            title: Text(
+              context.zos('shareMyLocation'),
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              context.zos(watch == null ? 'gpsOffNote' : 'gps_${gps.name}'),
+              key: const ValueKey('zos-gps-state'),
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ),
     ],
@@ -869,6 +886,8 @@ class _DriverHomeState extends State<_DriverHome> {
           '${current.km.toStringAsFixed(1)} ${context.zos('km')} · ${money(current.price)} ${current.currency}',
           style: TextStyle(fontSize: 17),
         ),
+        if (current.miniApp.isNotEmpty)
+          TaxiTools(client: widget.client, order: current, driver: true),
         if (kmToPickup != null && current.status != 'picked_up')
           Text(
             context

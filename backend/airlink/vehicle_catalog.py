@@ -1,4 +1,4 @@
-"""Vehicle catalog in Firestore and immutable assets in Firebase Storage.
+"""Vehicle catalog: in the AirLink database, or in Firestore and Firebase Storage when set up.
 
 ZOS sessions remain authoritative for authorization. Browsers never receive
 Firebase administrative credentials; the vehicle API is the only writer.
@@ -167,12 +167,175 @@ class FirebaseVehicleStore:
         return self.bucket.blob(f'zos/vehicle-assets/{asset_id}/{name}').open('rb')
 
 
+class DatabaseVehicleStore:
+    """The catalog in the AirLink database: no cloud connection needed, and backed up."""
+    SEEDED = 'vehicle_catalog_seeded'
+
+    def _session(self):
+        from .db import SessionLocal
+        db = SessionLocal()
+        self._seed(db)
+        return db
+
+    def _seed(self, db):
+        from sqlalchemy.exc import IntegrityError
+        from .models import ZosSetting, ZosVehicleModel
+        if not db.get(ZosSetting, self.SEEDED):
+            if not db.get(ZosVehicleModel, DEFAULT_VEHICLE_ID):
+                db.add(ZosVehicleModel(id=DEFAULT_VEHICLE_ID, version=1, content={
+                    **copy.deepcopy(DEFAULT_VEHICLE), 'id': DEFAULT_VEHICLE_ID, 'version': 1,
+                    'created_at': stamp(), 'updated_at': stamp()}))
+            db.add(ZosSetting(key=self.SEEDED, value=stamp()))
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()  # another worker seeded it at the same moment
+        self._add_built_in_3d(db)
+
+    BUILT_IN_3D = 'vehicle_catalog_camry_3d'
+
+    def _add_built_in_3d(self, db):
+        """Once: give the built-in Camry its bundled 3D model, unless one was uploaded already."""
+        from pathlib import Path
+        from uuid import uuid4
+        from sqlalchemy.exc import IntegrityError
+        from .models import ZosSetting, ZosVehicleAsset, ZosVehicleFile, ZosVehicleModel
+        from .vehicle_assets import validate_assets
+        if db.get(ZosSetting, self.BUILT_IN_3D):
+            return
+        row = db.get(ZosVehicleModel, DEFAULT_VEHICLE_ID)
+        if row and not (row.content.get('assets') or {}).get('model_3d'):
+            source = Path(__file__).with_name('vehicle_models') / 'camry-2023-le.glb'
+            output, info = validate_assets('model_3d', [(source.name, source.read_bytes())])
+            asset_id = str(uuid4())
+            prefix = f'/api/zos/vehicle-assets/{asset_id}/'
+            asset = {'id': asset_id, 'slot': 'model_3d', **info, 'url': prefix + info['entry'],
+                     'files': {name: {'mime': mime, 'size': len(data)} for name, data, mime in output},
+                     'created_at': stamp(), 'built_in': True}
+            db.add(ZosVehicleAsset(id=asset_id, content=asset))
+            db.flush()
+            for name, data, mime in output:
+                db.add(ZosVehicleFile(asset_id=asset_id, name=name, mime=mime, data=data))
+            content = copy.deepcopy(row.content)
+            content['assets'] = {**(content.get('assets') or {}), 'model_3d': asset}
+            content['paint_materials'] = ['BodyPaint']
+            content['version'] = row.version + 1
+            content['updated_at'] = stamp()
+            row.content, row.version = content, row.version + 1
+        db.add(ZosSetting(key=self.BUILT_IN_3D, value=stamp()))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+
+    @staticmethod
+    def _view(row):
+        return {**copy.deepcopy(row.content), 'id': row.id, 'version': row.version}
+
+    def invalidate(self):
+        pass
+
+    def list_models(self):
+        from sqlalchemy import select
+        from .models import ZosVehicleModel
+        with self._session() as db:
+            return [self._view(row) for row in db.scalars(select(ZosVehicleModel).order_by(ZosVehicleModel.id))]
+
+    def get_model(self, model_id):
+        from .models import ZosVehicleModel
+        with self._session() as db:
+            row = db.get(ZosVehicleModel, model_id)
+            return self._view(row) if row else None
+
+    def create_model(self, model):
+        from .models import ZosVehicleModel
+        with self._session() as db:
+            db.add(ZosVehicleModel(id=model['id'], version=model['version'], content=copy.deepcopy(model)))
+            db.commit()
+        return model
+
+    def save_model(self, model_id, values, version):
+        from sqlalchemy import update
+        from .models import ZosVehicleModel
+        with self._session() as db:
+            row = db.get(ZosVehicleModel, model_id)
+            if not row:
+                raise HTTPException(404, 'Vehicle model not found')
+            if row.version != version:
+                raise HTTPException(409, 'This vehicle changed. Reload it before saving again.')
+            updated = {**copy.deepcopy(row.content), **copy.deepcopy(values), 'id': model_id,
+                       'version': version + 1, 'updated_at': stamp()}
+            # Only one save wins when two people save the same version together.
+            done = db.execute(update(ZosVehicleModel).where(ZosVehicleModel.id == model_id,
+                                                           ZosVehicleModel.version == version)
+                              .values(content=updated, version=version + 1))
+            if done.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, 'This vehicle changed. Reload it before saving again.')
+            db.commit()
+            return updated
+
+    def delete_model(self, model_id, version):
+        from sqlalchemy import delete
+        from .models import ZosVehicleModel
+        with self._session() as db:
+            row = db.get(ZosVehicleModel, model_id)
+            if not row:
+                raise HTTPException(404, 'Vehicle model not found')
+            done = db.execute(delete(ZosVehicleModel).where(ZosVehicleModel.id == model_id,
+                                                           ZosVehicleModel.version == version))
+            if done.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, 'This vehicle changed. Reload it before deleting it.')
+            db.commit()
+
+    def create_asset(self, metadata, files):
+        from .models import ZosVehicleAsset, ZosVehicleFile
+        with self._session() as db:
+            db.add(ZosVehicleAsset(id=metadata['id'], content=copy.deepcopy(metadata)))
+            db.flush()
+            for name, content, mime in files:
+                db.add(ZosVehicleFile(asset_id=metadata['id'], name=name, mime=mime, data=content))
+            db.commit()
+
+    def get_asset(self, asset_id):
+        from .models import ZosVehicleAsset
+        with self._session() as db:
+            row = db.get(ZosVehicleAsset, asset_id)
+            return copy.deepcopy(row.content) if row else None
+
+    def delete_asset(self, asset_id):
+        from sqlalchemy import delete
+        from .models import ZosVehicleAsset, ZosVehicleFile
+        with self._session() as db:
+            db.execute(delete(ZosVehicleFile).where(ZosVehicleFile.asset_id == asset_id))
+            db.execute(delete(ZosVehicleAsset).where(ZosVehicleAsset.id == asset_id))
+            db.commit()
+
+    def read_asset(self, asset_id, name):
+        import io
+        from .models import ZosVehicleFile
+        with self._session() as db:
+            row = db.get(ZosVehicleFile, (asset_id, name))
+            if not row:
+                raise HTTPException(404, 'Asset not found')
+            return io.BytesIO(row.data)
+
+
 @lru_cache(maxsize=1)
 def _firebase_store():
     return FirebaseVehicleStore()
 
 
+@lru_cache(maxsize=1)
+def _database_store():
+    return DatabaseVehicleStore()
+
+
 def vehicle_store():
+    # Firebase only when the server was set up for it; otherwise the AirLink database.
+    if not os.environ.get('ZOS_FIREBASE_PROJECT', '').strip():
+        return _database_store()
     try:
         return _firebase_store()
     except HTTPException:

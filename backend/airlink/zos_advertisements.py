@@ -11,11 +11,47 @@ from sqlalchemy import select, update, delete
 from .db import get_db
 from .models import ZosAdvertisement, ZosAdvertisementAsset, ZosAirLinkPackage, ZosSetting, now
 from .security import aware, current_user
-from .zos import owner_only
+from .zos import office, owner_only
+
+# Which KSS apps each manager runs: {"managers": {staff id: [app ids]}, "version": n}.
+KSS_MANAGERS_KEY = 'kss_app_managers'
+
+
+def runs_apps(db, staff):
+    """The app ids a manager was given; the owner is not listed here."""
+    if staff.role != 'manager':
+        return []
+    row = db.get(ZosSetting, KSS_MANAGERS_KEY)
+    try:
+        data = json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        data = {}
+    return list((data.get('managers') or {}).get(staff.id) or [])
+
+
+def edits_some_item(db, staff):
+    """True when the owner chose this manager for at least one item."""
+    if staff.role != 'manager':
+        return False
+    for row in db.scalars(select(ZosSetting).where(ZosSetting.key.like('kss_items:%'))):
+        try:
+            items = json.loads(row.value or '{}').get('items') or []
+        except ValueError:
+            continue
+        if any(staff.id in (item.get('managers') or []) for item in items):
+            return True
+    return False
+
+
+def picture_uploader(ctx=Depends(office), db=Depends(get_db)):
+    """The owner, or a manager who runs an app or an item, may upload pictures."""
+    if ctx.staff.role != 'owner' and not runs_apps(db, ctx.staff) and not edits_some_item(db, ctx.staff):
+        raise HTTPException(403, 'Only the KSS owner can do this')
+    return ctx
 
 router = APIRouter(prefix='/api/zos/airlink', tags=['AirLink advertisements'])
 LANGUAGES = {'en', 'ku', 'ckb', 'ar'}
-BUILTIN_IMAGES = {'asset:litebeam-m5.png', 'asset:tenda-f3.png', ''}
+BUILTIN_IMAGES = {'asset:litebeam-m5.png', 'asset:tenda-f3.png', 'asset:ethernet-cable.png', ''}
 CONTACTS = {'phones': ['07501033002', '07501033004'],
             'telephone': ['+9647501033002', '+9647501033004'],
             'whatsapp': 'https://wa.me/9647501033002'}
@@ -369,7 +405,7 @@ def remove(offer_id: str, version: int, ctx=Depends(owner_only), db=Depends(get_
 
 
 @router.post('/assets', status_code=201)
-async def upload_image(files: list[UploadFile] = File(...), ctx=Depends(owner_only), db=Depends(get_db)):
+async def upload_image(files: list[UploadFile] = File(...), ctx=Depends(picture_uploader), db=Depends(get_db)):
     if len(files) != 1:
         raise HTTPException(422, 'Upload one image at a time.')
     raw = await files[0].read(8 * 1024 * 1024 + 1)

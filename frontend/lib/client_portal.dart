@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/link.dart';
 import 'api.dart';
@@ -10,12 +11,51 @@ import 'client_dashboard.dart';
 import 'client_plan_card.dart';
 import 'fib_payment_panel.dart';
 import 'client_support.dart';
+import 'kss_qr_view.dart';
 import 'airlink_promotions.dart' show AirLinkPackageList;
+
+/// Lets a host show the signed-in dashboard's tabs in its own navigation bar.
+/// The portal reports whether a customer is signed in and which tab is open;
+/// the host calls [select] to switch tabs.
+class ClientTabs extends ChangeNotifier {
+  bool signedIn = false;
+  int tab = 0;
+  ValueChanged<int>? _select;
+  bool _disposed = false;
+
+  void select(int index) => _select?.call(index);
+
+  // Reported while the portal builds or disposes: listeners hear it afterwards.
+  void _report(bool signedIn, int tab) {
+    if (this.signedIn == signedIn && this.tab == tab) return;
+    this.signedIn = signedIn;
+    this.tab = tab;
+    scheduleMicrotask(() {
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
 
 class ClientPortal extends StatefulWidget {
   final Api? api;
   final bool embedded;
-  const ClientPortal({super.key, this.api, this.embedded = false});
+  final bool allowPin;
+  final bool kssLinked;
+  final ClientTabs? tabs;
+  const ClientPortal({
+    super.key,
+    this.api,
+    this.embedded = false,
+    this.allowPin = false,
+    this.kssLinked = false,
+    this.tabs,
+  });
   @override
   State<ClientPortal> createState() => _ClientPortalState();
 }
@@ -28,11 +68,17 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
       pin = TextEditingController();
   Map<String, dynamic>? account, options, card, order, selectedPackage;
   Map<String, dynamic>? connectionInfo;
+
+  /// The antenna's Wi-Fi and Ethernet reading, shown in KSS only.
+  Map<String, dynamic>? antenna;
+  bool antennaLoading = false;
+  DateTime? antennaAt;
+  Timer? antennaRetry;
   String? error, message, autoLoginNotice, loginStage;
   bool busy = true, polling = false, fib = false, signedOut = false;
 
   /// The AirLink Company app recharges only with FIB Bank: no PIN entry.
-  bool get fibOnly => widget.embedded;
+  bool get fibOnly => widget.kssLinked || (widget.embedded && !widget.allowPin);
   bool phoneLogin = true;
   Timer? timer;
   int selectedTab = 0;
@@ -44,10 +90,24 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   final dashboardKey = GlobalKey<ClientDashboardState>();
 
   // Brand customer-facing errors without changing API data or staff screens.
-  String clientErrorMessage(Object error) => error.toString().replaceAll(
-    RegExp(r'\bSAS4\b', caseSensitive: false),
-    'AirLink',
+  String clientErrorMessage(Object error) => tr(
+    error.toString().replaceAll(
+      RegExp(r'\bSAS4\b', caseSensitive: false),
+      'AirLink',
+    ),
   );
+
+  Future<void> scanPin() async {
+    final value = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const _RechargeScanner()));
+    if (value != null && mounted) {
+      setState(() {
+        pin.text = value;
+        fib = false;
+      });
+    }
+  }
 
   Future<dynamic> request(String path, {String method = 'GET', Object? body}) =>
       api.request('/client$path', method: method, body: body, retry: false);
@@ -60,7 +120,11 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
 
   @override
   void dispose() {
+    widget.tabs
+      ?.._select = null
+      .._report(false, 0);
     timer?.cancel();
+    antennaRetry?.cancel();
     if (widget.api == null) api.client.close();
     for (final controller in [username, password, captcha, pin]) {
       controller.dispose();
@@ -191,6 +255,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   Future<void> loadAccount() async {
     final result = await request('/account');
     if (!mounted) return;
+    if (widget.kssLinked) unawaited(loadAntenna());
     setState(() {
       account = Map<String, dynamic>.from(result);
       final history = result['payments'] as List? ?? [];
@@ -226,6 +291,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
         password.text.isEmpty) {
       return;
     }
+    if (!mounted) return;
     setState(() {
       busy = true;
       error = null;
@@ -261,6 +327,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
 
   Future<void> signOut() async {
     if (busy) return;
+    if (!mounted) return;
     setState(() => busy = true);
     try {
       await request('/logout', method: 'POST');
@@ -277,6 +344,9 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
         selectedPackage = null;
         autoLoginNotice = null;
         connectionInfo = null;
+        antenna = null;
+        antennaAt = null;
+        antennaRetry?.cancel();
         catalog = [];
         catalogSyncedAt = null;
         error = null;
@@ -354,6 +424,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     if (busy ||
         account == null ||
         account!['can_recharge'] != true ||
+        (fibOnly && !fib) ||
         order != null) {
       return;
     }
@@ -512,6 +583,19 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     }
   }
 
+  /// The FIB QR at the app's one QR size.
+  Widget paymentQr(String? value) {
+    final image = imageData(value);
+    return image is SizedBox
+        ? image
+        : KssQrBox(
+            child: ColoredBox(
+              color: Colors.white,
+              child: imageData(value, size: double.infinity),
+            ),
+          );
+  }
+
   Widget payment([BuildContext? themedContext]) {
     final context = themedContext ?? this.context;
     final status = order!['status'];
@@ -526,7 +610,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             '${displayPaymentAmount(order!['amount'])} ${order!['currency']}',
         secondsLeft: expiry?.difference(DateTime.now()).inSeconds.clamp(0, 300),
         link: link,
-        qr: Center(child: imageData(checkout['qr_data'])),
+        qr: paymentQr(checkout['qr_data']),
       );
     }
     return Column(
@@ -574,7 +658,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
               ),
             ),
           const SizedBox(height: 16),
-          Center(child: imageData(checkout['qr_data'])),
+          paymentQr(checkout['qr_data']),
           if (checkout['code'] != null)
             SelectableText(
               '${tr('Payment code')}: ${checkout['code']}',
@@ -845,20 +929,28 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             ],
             Text(
               account == null
-                  ? tr(widget.embedded ? 'AirLink Company' : 'Client recharge')
+                  ? tr(
+                      widget.kssLinked
+                          ? 'Connect Internet account'
+                          : widget.embedded
+                          ? 'AirLink Company'
+                          : 'Client recharge',
+                    )
                   : tr('Your internet service'),
               style: Theme.of(context).textTheme.headlineMedium,
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
-            AppText(
-              account == null
-                  ? 'Sign in to recharge your internet account.'
-                  : 'Your internet account, ready to recharge.',
-              textAlign: TextAlign.center,
-            ),
+            if (!widget.kssLinked || account != null) ...[
+              const SizedBox(height: 8),
+              AppText(
+                account == null
+                    ? 'Sign in to recharge your internet account.'
+                    : 'Your internet account, ready to recharge.',
+                textAlign: TextAlign.center,
+              ),
+            ],
             const SizedBox(height: 24),
-            if (widget.embedded && account == null) ...[
+            if (widget.embedded && !widget.kssLinked && account == null) ...[
               OutlinedButton.icon(
                 key: const ValueKey('airlink-public-packages'),
                 onPressed: showPublicPackages,
@@ -988,22 +1080,23 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                               ? 'Use the client portal password provided by your ISP.'
                               : 'Use your existing AirLink account password.',
                         ),
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => setState(() {
-                                  phoneLogin = !phoneLogin;
-                                  username.clear();
-                                  password.clear();
-                                  prefillPhonePassword();
-                                  error = null;
-                                }),
-                          child: AppText(
-                            phoneLogin
-                                ? 'Use username instead'
-                                : 'Use phone number instead',
+                        if (!widget.kssLinked)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => setState(() {
+                                    phoneLogin = !phoneLogin;
+                                    username.clear();
+                                    password.clear();
+                                    prefillPhonePassword();
+                                    error = null;
+                                  }),
+                            child: AppText(
+                              phoneLogin
+                                  ? 'Use username instead'
+                                  : 'Use phone number instead',
+                            ),
                           ),
-                        ),
                       ],
                       if (options?['captcha_image'] != null &&
                           !(phoneLogin &&
@@ -1025,7 +1118,13 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                       const SizedBox(height: 20),
                       FilledButton(
                         onPressed: busy || options == null ? null : signIn,
-                        child: AppText(busy ? 'Connecting…' : 'Sign in'),
+                        child: AppText(
+                          busy
+                              ? 'Connecting…'
+                              : widget.kssLinked
+                              ? 'Connect Internet account'
+                              : 'Sign in',
+                        ),
                       ),
                       if (options == null && !busy)
                         TextButton(
@@ -1127,6 +1226,11 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                             autocorrect: false,
                             decoration: InputDecoration(
                               labelText: tr('Card PIN'),
+                              suffixIcon: IconButton(
+                                tooltip: tr('Scan recharge card'),
+                                onPressed: busy ? null : scanPin,
+                                icon: const Icon(Icons.qr_code_scanner),
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(16),
                               ),
@@ -1209,6 +1313,21 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     if (mounted && card != null) await submit();
   }
 
+  /// KSS Renew: show the customer payment for the current package, so the
+  /// price is seen before FIB Bank. A payment in progress is shown as it is.
+  Future<void> showCustomerPayment() async {
+    if (busy || order != null) return;
+    if (account?['can_recharge'] != true ||
+        account?['fib_configured'] != true) {
+      return; // The panel explains why renewing is unavailable.
+    }
+    setState(() {
+      fib = true;
+      selectedPackage = null;
+    });
+    await loadQuote();
+  }
+
   void backFromRecharge() {
     if (busy) return;
     if (order != null) {
@@ -1221,6 +1340,8 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
         card = null;
         error = null;
       });
+      // In KSS, Renew opened this step directly, so Back closes the panel.
+      if (widget.kssLinked) dashboardKey.currentState?.showAccount();
     } else {
       dashboardKey.currentState?.showAccount();
     }
@@ -1247,6 +1368,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         TextButton.icon(
+          key: const ValueKey('client-change-package'),
           onPressed: busy ? null : () => selectClientTab(1),
           icon: const Icon(Icons.credit_card),
           label: const AppText('Choose package'),
@@ -1274,6 +1396,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
                 busy ||
                     checkingPin ||
                     account!['can_recharge'] != true ||
+                    account!['fib_configured'] != true ||
                     card == null
                 ? null
                 : submit,
@@ -1378,6 +1501,11 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
             autocorrect: false,
             decoration: InputDecoration(
               labelText: tr('Card PIN'),
+              suffixIcon: IconButton(
+                tooltip: tr('Scan recharge card'),
+                onPressed: busy ? null : scanPin,
+                icon: const Icon(Icons.qr_code_scanner),
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -1436,6 +1564,42 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     ],
   );
 
+  /// Reads the antenna at most once a minute unless [force] is set. While the
+  /// antenna is still being read, one more try follows a few seconds later.
+  Future<void> loadAntenna({bool force = false, bool retry = true}) async {
+    final last = antennaAt;
+    if (antennaLoading ||
+        (!force &&
+            last != null &&
+            DateTime.now().difference(last).inSeconds < 60)) {
+      return;
+    }
+    antennaRetry?.cancel();
+    setState(() => antennaLoading = true);
+    try {
+      final result = Map<String, dynamic>.from(await request('/connection'));
+      if (!mounted || account == null) return;
+      setState(() {
+        antenna = result;
+        antennaAt = DateTime.now();
+      });
+      if (retry &&
+          result['online'] == true &&
+          result['signal_dbm'] == null &&
+          result['ethernet_mbps'] == null) {
+        antennaRetry = Timer(const Duration(seconds: 5), () {
+          if (mounted && account != null) {
+            loadAntenna(force: true, retry: false);
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => antenna = null);
+    } finally {
+      if (mounted) setState(() => antennaLoading = false);
+    }
+  }
+
   Future<void> refreshDashboard() async {
     if (busy) return;
     setState(() {
@@ -1444,6 +1608,7 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
     });
     try {
       await loadAccount();
+      if (widget.kssLinked) unawaited(loadAntenna(force: true));
       if (selectedTab == 1) await loadCatalog();
     } catch (e) {
       if (mounted) setState(() => error = clientErrorMessage(e));
@@ -1460,23 +1625,34 @@ class _ClientPortalState extends State<ClientPortal> with LanguageRebuild {
   Widget aboutPage(BuildContext context) => const ClientSupport();
 
   @override
-  Widget build(BuildContext context) => account == null
-      ? Scaffold(body: homePage())
-      : ClientDashboard(
-          key: dashboardKey,
-          account: account!,
-          embedded: widget.embedded,
-          selectedTab: selectedTab,
-          busy: busy,
-          error: error,
-          message: message,
-          onRefresh: refreshDashboard,
-          onSignOut: signOut,
-          onTab: selectClientTab,
-          recharge: rechargePanel,
-          packages: (context) => availableCards(context),
-          support: aboutPage,
-        );
+  Widget build(BuildContext context) {
+    widget.tabs
+      ?.._select = selectClientTab
+      .._report(account != null, selectedTab);
+    return account == null
+        ? Scaffold(body: homePage())
+        : ClientDashboard(
+            key: dashboardKey,
+            account: account!,
+            embedded: widget.embedded,
+            hasPayment: order != null,
+            soft: widget.kssLinked,
+            connection: antenna,
+            connectionLoading: antennaLoading,
+            navigation: widget.tabs == null,
+            selectedTab: selectedTab,
+            busy: busy,
+            error: error,
+            message: message,
+            onRefresh: refreshDashboard,
+            onSignOut: signOut,
+            onTab: selectClientTab,
+            onRenew: widget.kssLinked ? showCustomerPayment : null,
+            recharge: rechargePanel,
+            packages: (context) => availableCards(context),
+            support: aboutPage,
+          );
+  }
 }
 
 /// Public retail catalog. Account and recharge endpoints still require sign-in.
@@ -1544,5 +1720,59 @@ class _PublicPackagesState extends State<_PublicPackages> {
         ),
       ),
     ],
+  );
+}
+
+class _RechargeScanner extends StatefulWidget {
+  const _RechargeScanner();
+  @override
+  State<_RechargeScanner> createState() => _RechargeScannerState();
+}
+
+class _RechargeScannerState extends State<_RechargeScanner> {
+  final controller = MobileScannerController(autoStart: false);
+  bool handled = false, active = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = TickerMode.valuesOf(context).enabled;
+    if (active != next) {
+      active = next;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        try {
+          if (active && !handled) {
+            await controller.start();
+          } else {
+            await controller.stop();
+          }
+        } catch (_) {}
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr('Scan recharge card'))),
+    body: MobileScanner(
+      controller: controller,
+      onDetect: (capture) {
+        final code = capture.barcodes.firstOrNull?.rawValue?.trim();
+        if (!handled &&
+            active &&
+            code != null &&
+            RegExp(r'^[a-zA-Z0-9-]{4,128}$').hasMatch(code)) {
+          handled = true;
+          controller.stop();
+          Navigator.of(context).pop(code);
+        }
+      },
+    ),
   );
 }

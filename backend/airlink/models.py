@@ -998,9 +998,308 @@ class ZosAirLinkPackage(Base):
     updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
 
 
+class ZosVehicleModel(Base):
+    """A taxi vehicle model (make, model, year, trim, colours, 3D files) as JSON."""
+    __tablename__ = 'zos_vehicle_model'
+    id = Column(String(120), primary_key=True)
+    content = Column(JSON, nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+
+
+class ZosVehicleAsset(Base):
+    """One uploaded, checked vehicle asset (3D model or icon) and its files' details."""
+    __tablename__ = 'zos_vehicle_asset'
+    id = Column(String(36), primary_key=True)
+    content = Column(JSON, nullable=False)
+
+
+class ZosVehicleFile(Base):
+    __tablename__ = 'zos_vehicle_file'
+    asset_id = Column(String(36), ForeignKey('zos_vehicle_asset.id', ondelete='CASCADE'), primary_key=True)
+    name = Column(String(200), primary_key=True)
+    mime = Column(String(80), nullable=False)
+    data = Column(LargeBinary, nullable=False)
+
+
+class KssFlightOrder(Base):
+    """A flight a KSS customer found on Google Flights and asked the office to buy.
+    The owner sets the price, the customer pays with FIB, then the owner buys the ticket."""
+    __tablename__ = 'kss_flight_order'
+    __table_args__ = (Index('ix_kss_flight_order_status', 'status'),
+                      Index('ix_kss_flight_order_customer', 'customer_id'))
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='SET NULL'), nullable=True)
+    status = Column(String(24), nullable=False)
+    trip = Column(JSON, nullable=False)  # from, to, dates, passengers, class
+    flight = Column(JSON, nullable=False)  # what the customer chose on Google Flights
+    passengers = Column(Text, nullable=False)  # encrypted: names, birth dates, passports
+    contact = Column(JSON, nullable=False)
+    cost_iqd = Column(Integer, nullable=True)  # what the ticket costs the company
+    markup_percent = Column(String(12), nullable=True)
+    amount = Column(String(40), nullable=True)  # IQD the customer pays
+    currency = Column(String(8), nullable=False, default='IQD')
+    price_valid_until = Column(DateTime(timezone=True), nullable=True)
+    office_note = Column(Text, nullable=True)  # the office's words to the customer
+    booking_reference = Column(String(20), nullable=True)
+    provider = Column(String(16), nullable=False, default='fib')
+    environment = Column(String(16), nullable=True)
+    encrypted_credentials = Column(Text, nullable=True)
+    provider_id = Column(String(128), nullable=True)
+    checkout = Column(JSON, nullable=True)
+    detail = Column(Text, nullable=True)
+    payment_started_at = Column(DateTime(timezone=True), nullable=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+
+class KssOrder(Base):
+    """A KSS customer's basket of items from one app, for the people who run those items.
+    The owner, the app's managers, or the managers of these items accept it or not."""
+    __tablename__ = 'kss_order'
+    __table_args__ = (Index('ix_kss_order_app', 'app_id'), Index('ix_kss_order_customer', 'customer_id'))
+    id = Column(String(36), primary_key=True, default=uid)
+    app_id = Column(String(40), nullable=False)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='SET NULL'), nullable=True)
+    status = Column(String(16), nullable=False)  # new, accepted, refused, done, cancelled
+    lines = Column(JSON, nullable=False)  # item id, name, price and how many, as when ordered
+    total_iqd = Column(Integer, nullable=True)  # null when an item has no price
+    managers = Column(JSON, nullable=False)  # managers of these items when ordered; empty: the app's
+    contact = Column(JSON, nullable=False)  # name, phone, address
+    note = Column(Text, nullable=True)  # the customer's words
+    customer_seen = Column(Integer, nullable=False, default=0)  # messages the customer has read
+    office_seen = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssOrderMessage(Base):
+    __tablename__ = 'kss_order_message'
+    __table_args__ = (Index('ix_kss_order_message_order', 'order_id'),)
+    id = Column(String(36), primary_key=True, default=uid)
+    order_id = Column(String(36), ForeignKey('kss_order.id', ondelete='CASCADE'), nullable=False)
+    sender = Column(String(10), nullable=False)  # customer or office
+    staff_id = Column(String(36), ForeignKey('zos_staff.id', ondelete='SET NULL'), nullable=True)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
 class ZosAdvertisementAsset(Base):
     __tablename__ = 'zos_advertisement_asset'
     id = Column(String(36), primary_key=True, default=uid)
     data = Column(LargeBinary, nullable=False)
     mime = Column(String(32), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssCustomerProfile(Base):
+    __tablename__ = 'kss_customer_profile'
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='CASCADE'), primary_key=True)
+    preferences = Column(JSON, nullable=False, default=dict)
+    disabled = Column(Boolean, nullable=False, default=False)
+    avatar = Column(Text, nullable=True)  # validated, size-limited image; private to the account
+    version = Column(Integer, nullable=False, default=0)
+    notifications_seen = Column(DateTime(timezone=True), nullable=True)
+
+
+class KssNotification(Base):
+    __tablename__ = 'kss_notification'
+    id = Column(String(36), primary_key=True, default=uid)
+    content = Column(JSON, nullable=False)
+    app_id = Column(String(31), nullable=False, default='')
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now, index=True)
+
+
+class KssAppVisit(Base):
+    __tablename__ = 'kss_app_visit'
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='CASCADE'), primary_key=True)
+    app_id = Column(String(31), primary_key=True)
+    count = Column(Integer, nullable=False, default=1)
+    last_at = Column(DateTime(timezone=True), nullable=False, default=now, index=True)
+
+
+class KssAudit(Base):
+    __tablename__ = 'kss_audit'
+    id = Column(String(36), primary_key=True, default=uid)
+    actor_id = Column(String(36), nullable=False)
+    actor_kind = Column(String(12), nullable=False)
+    action = Column(String(60), nullable=False)
+    subject = Column(String(80), nullable=False, default='')
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now, index=True)
+
+
+class KssWalletAccount(Base):
+    __tablename__ = 'kss_wallet_account'
+    __table_args__ = (CheckConstraint('system OR balance_iqd >= 0', name='ck_kss_wallet_nonnegative'),)
+    id = Column(String(36), primary_key=True)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=True, unique=True)
+    system = Column(Boolean, nullable=False, default=False)
+    balance_iqd = Column(BigInteger, nullable=False, default=0)
+    version = Column(Integer, nullable=False, default=0)
+
+
+class KssWalletTransaction(Base):
+    __tablename__ = 'kss_wallet_transaction'
+    __table_args__ = (UniqueConstraint('customer_id', 'idempotency_key', name='uq_kss_wallet_request'),)
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False)
+    idempotency_key = Column(String(64), nullable=False)
+    kind = Column(String(16), nullable=False)
+    amount_iqd = Column(BigInteger, nullable=False)
+    target = Column(String(80), nullable=False)
+    order_reference = Column(String(80), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now, index=True)
+
+
+class KssWalletPosting(Base):
+    __tablename__ = 'kss_wallet_posting'
+    transaction_id = Column(String(36), ForeignKey('kss_wallet_transaction.id', ondelete='RESTRICT'), primary_key=True)
+    account_id = Column(String(36), ForeignKey('kss_wallet_account.id', ondelete='RESTRICT'), primary_key=True)
+    delta_iqd = Column(BigInteger, nullable=False)
+    balance_iqd = Column(BigInteger, nullable=False)
+
+
+class KssWalletFunding(Base):
+    __tablename__ = 'kss_wallet_funding'
+    __table_args__ = (UniqueConstraint('customer_id', 'idempotency_key', name='uq_kss_funding_request'),)
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False, index=True)
+    idempotency_key = Column(String(64), nullable=False)
+    amount_iqd = Column(BigInteger, nullable=False)
+    status = Column(String(24), nullable=False, default='creating')
+    environment = Column(String(16), nullable=False)
+    encrypted_credentials = Column(Text, nullable=False)
+    provider_id = Column(String(128), nullable=True, unique=True)
+    checkout = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssWalletWithdrawal(Base):
+    __tablename__ = 'kss_wallet_withdrawal'
+    __table_args__ = (UniqueConstraint('customer_id', 'idempotency_key', name='uq_kss_withdrawal_request'),
+                     CheckConstraint('amount_iqd > 0', name='ck_kss_withdrawal_amount'),)
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False, index=True)
+    idempotency_key = Column(String(64), nullable=False)
+    amount_iqd = Column(BigInteger, nullable=False)
+    status = Column(String(16), nullable=False, default='pending')
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    transaction_id = Column(String(36), ForeignKey('kss_wallet_transaction.id', ondelete='RESTRICT'), nullable=True, unique=True)
+    staff_id = Column(String(36), ForeignKey('zos_staff.id', ondelete='RESTRICT'), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class KssPaymentRequest(Base):
+    __tablename__ = 'kss_payment_request'
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False)
+    amount_iqd = Column(BigInteger, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    transaction_id = Column(String(36), ForeignKey('kss_wallet_transaction.id', ondelete='RESTRICT'), nullable=True, unique=True)
+
+
+class KssServiceResource(Base):
+    """Owner supplied inventory; never a fabricated external availability feed."""
+    __tablename__ = 'kss_service_resource'
+    id = Column(String(36), primary_key=True, default=uid)
+    app_id = Column(String(31), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    data = Column(JSON, nullable=False)
+    active = Column(Boolean, nullable=False, default=True)
+    version = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssServiceBooking(Base):
+    __tablename__ = 'kss_service_booking'
+    id = Column(String(36), primary_key=True, default=uid)
+    app_id = Column(String(31), nullable=False, index=True)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False, index=True)
+    resource_id = Column(String(36), ForeignKey('kss_service_resource.id', ondelete='RESTRICT'), nullable=True, index=True)
+    kind = Column(String(16), nullable=False)
+    status = Column(String(24), nullable=False, default='confirmed')
+    data = Column(JSON, nullable=False)
+    total_iqd = Column(BigInteger, nullable=False, default=0)
+    units = Column(Integer, nullable=False, default=1)
+    start_date = Column(String(10), nullable=True)
+    end_date = Column(String(10), nullable=True)
+    idempotency_key = Column(String(64), nullable=False)
+    version = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    __table_args__ = (UniqueConstraint('customer_id', 'idempotency_key', name='uq_kss_booking_request'),
+                     CheckConstraint('total_iqd >= 0 AND units > 0', name='ck_kss_booking_amount'),)
+
+
+class KssPrivateDocument(Base):
+    __tablename__ = 'kss_private_document'
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='CASCADE'), nullable=False, index=True)
+    app_id = Column(String(31), nullable=False)
+    purpose = Column(String(16), nullable=False)
+    mime = Column(String(40), nullable=False)
+    name = Column(String(100), nullable=False)
+    content = Column(LargeBinary, nullable=False)  # existing application Fernet key
+    status = Column(String(12), nullable=False, default='pending')
+    reviewer_id = Column(String(36), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    item_ids = Column(JSON, nullable=False, default=list)
+    quantities = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssServiceProfile(Base):
+    __tablename__ = 'kss_service_profile'
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='CASCADE'), primary_key=True)
+    app_id = Column(String(31), primary_key=True)
+    data = Column(JSON, nullable=False, default=dict)
+
+
+class KssServiceReview(Base):
+    __tablename__ = 'kss_service_review'
+    id = Column(String(36), primary_key=True, default=uid)
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='RESTRICT'), nullable=False)
+    app_id = Column(String(31), nullable=False, index=True)
+    reference = Column(String(80), nullable=False, unique=True)
+    target = Column(String(36), nullable=False)
+    rating = Column(Integer, nullable=False)
+    text = Column(String(1000), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=now)
+
+
+class KssTaxiTrip(Base):
+    __tablename__ = 'kss_taxi_trip'
+    order_id = Column(Integer, ForeignKey('zos_order.id', ondelete='CASCADE'), primary_key=True)
+    category = Column(String(12), nullable=False, default='standard')
+    scheduled_at = Column(DateTime(timezone=True), nullable=True)
+    payment = Column(String(8), nullable=False, default='cash')
+    automatic = Column(Boolean, nullable=False, default=True)
+    messages = Column(JSON, nullable=False, default=list)
+    version = Column(Integer, nullable=False, default=0)
+    share_digest = Column(String(64), nullable=True, unique=True)
+    share_expires = Column(DateTime(timezone=True), nullable=True)
+
+
+class KssDriverPhoto(Base):
+    __tablename__ = 'kss_driver_photo'
+    driver_id = Column(String(36), ForeignKey('zos_driver.id', ondelete='CASCADE'), primary_key=True)
+    avatar = Column(Text, nullable=True)
+
+
+class KssInternetLink(Base):
+    """One verified subscription per KSS customer; subscribers may be shared by customers."""
+    __tablename__ = 'kss_internet_link'
+    customer_id = Column(String(36), ForeignKey('zos_customer.id', ondelete='CASCADE'), primary_key=True)
+    owner_id = Column(String(36), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    subscriber_id = Column(Integer, nullable=False)
+    username = Column(String(128), nullable=False)
+    config_version = Column(String(36), nullable=False)
+    encrypted_token = Column(Text, nullable=False)
+    verified_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (Index('ix_kss_internet_subscriber', 'owner_id', 'subscriber_id'),)

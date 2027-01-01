@@ -6,6 +6,7 @@ import 'app_language.dart';
 import 'airlink_offer.dart';
 import 'airlink_packages_admin.dart';
 import 'airlink_promotions.dart';
+import 'kss_ads.dart';
 
 const offerLanguages = {
   'en': 'English',
@@ -154,7 +155,7 @@ class _AirLinkAdvertisementsState extends State<AirLinkAdvertisements>
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
+    length: 4,
     child: Column(
       children: [
         Material(
@@ -179,6 +180,11 @@ class _AirLinkAdvertisementsState extends State<AirLinkAdvertisements>
                 icon: const Icon(Icons.cell_tower_rounded),
                 text: tr('Network Coverage'),
               ),
+              Tab(
+                key: const ValueKey('airlink-admin-tab-kss-ads'),
+                icon: const Icon(Icons.tv_rounded),
+                text: tr('Home & TV ads'),
+              ),
             ],
           ),
         ),
@@ -188,6 +194,7 @@ class _AirLinkAdvertisementsState extends State<AirLinkAdvertisements>
               offersTab(context),
               AirLinkPackagesAdmin(call: widget.client.call),
               AirLinkCoverageAdmin(client: widget.client),
+              KssAdsAdmin(client: widget.client),
             ],
           ),
         ),

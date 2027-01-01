@@ -1562,12 +1562,23 @@ class ProductStage extends StatelessWidget {
   final Animation<double> animation;
   @override
   Widget build(BuildContext context) {
+    // Items with a photo, and the cable (drawn when it has no photo).
     final products =
         offer?.items
-            .where((item) => '${item['image'] ?? ''}'.isNotEmpty)
-            .take(2)
+            .where(
+              (item) =>
+                  '${item['image'] ?? ''}'.isNotEmpty || item['unit'] == 'm',
+            )
+            .take(3)
             .toList() ??
         [];
+    Widget picture(Map<String, dynamic> item) =>
+        '${item['image'] ?? ''}'.isEmpty
+        ? CablePicture(label: offerText(item['name']))
+        : OfferProductImage(
+            source: item['image'],
+            label: offerText(item['name']),
+          );
     return AspectRatio(
       aspectRatio: 1.18,
       child: LayoutBuilder(
@@ -1582,10 +1593,7 @@ class ProductStage extends StatelessWidget {
                 top: size.maxHeight * .05,
                 width: size.maxWidth * .62,
                 height: size.maxHeight * .68,
-                child: OfferProductImage(
-                  source: products[0]['image'],
-                  label: offerText(products[0]['name']),
-                ),
+                child: picture(products[0]),
               ),
             if (products.length > 1)
               Positioned(
@@ -1593,10 +1601,15 @@ class ProductStage extends StatelessWidget {
                 top: size.maxHeight * .4,
                 width: size.maxWidth * .48,
                 height: size.maxHeight * .36,
-                child: OfferProductImage(
-                  source: products[1]['image'],
-                  label: offerText(products[1]['name']),
-                ),
+                child: picture(products[1]),
+              ),
+            if (products.length > 2)
+              Positioned(
+                left: size.maxWidth * -.02,
+                top: size.maxHeight * .5,
+                width: size.maxWidth * .34,
+                height: size.maxHeight * .3,
+                child: picture(products[2]),
               ),
             if (offer != null)
               Positioned(
@@ -1653,6 +1666,123 @@ class ProductStage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A coiled blue network cable with two plugs, for a cable item with no photo.
+class CablePicture extends StatelessWidget {
+  const CablePicture({super.key, required this.label});
+  final String label;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: label,
+    child: const CustomPaint(painter: _CablePainter(), size: Size.infinite),
+  );
+}
+
+class _CablePainter extends CustomPainter {
+  const _CablePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final thick = w * .045;
+    final center = Offset(w * .46, h * .5);
+    final shadow = Paint()
+      ..color = const Color(0x66000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center.translate(0, h * .3),
+        width: w * .7,
+        height: h * .12,
+      ),
+      shadow,
+    );
+    Paint cable(Rect area) => Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = thick
+      ..strokeCap = StrokeCap.round
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xff7fd3ff), Color(0xff1f7ae0), Color(0xff0b3f8f)],
+      ).createShader(area);
+    // The coil: loops stacked a little apart, back to front.
+    for (var i = 0; i < 6; i++) {
+      final loop = Rect.fromCenter(
+        center: center.translate((i - 2.5) * w * .022, (i - 2.5) * h * .012),
+        width: w * .58,
+        height: h * .66,
+      );
+      canvas.drawOval(loop, cable(loop));
+      canvas.drawOval(
+        loop.deflate(thick * .3),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = thick * .18
+          ..color = Colors.white.withValues(alpha: .18),
+      );
+    }
+    // Two ends leaving the coil, each with a clear plug and gold pins.
+    void end(Offset from, Offset to, double angle) {
+      final area = Rect.fromPoints(from, to).inflate(thick);
+      canvas.drawPath(
+        Path()
+          ..moveTo(from.dx, from.dy)
+          ..quadraticBezierTo((from.dx + to.dx) / 2, from.dy, to.dx, to.dy),
+        cable(area),
+      );
+      canvas.save();
+      canvas.translate(to.dx, to.dy);
+      canvas.rotate(angle);
+      final boot = Rect.fromLTWH(
+        -thick * .2,
+        -thick * .75,
+        thick * 1.4,
+        thick * 1.5,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(boot, Radius.circular(thick * .3)),
+        Paint()..color = const Color(0xff1f7ae0),
+      );
+      final plug = Rect.fromLTWH(
+        thick * 1.1,
+        -thick * .9,
+        thick * 2.2,
+        thick * 1.8,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(plug, Radius.circular(thick * .25)),
+        Paint()..color = const Color(0xd9e8f1ff),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(plug, Radius.circular(thick * .25)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.white,
+      );
+      final pin = Paint()..color = const Color(0xffe0b43c);
+      for (var i = 0; i < 4; i++) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            plug.right - thick * .55,
+            plug.top + thick * (.25 + i * .36),
+            thick * .4,
+            thick * .16,
+          ),
+          pin,
+        );
+      }
+      canvas.restore();
+    }
+
+    end(center.translate(w * .27, h * .05), Offset(w * .8, h * .78), .5);
+    end(center.translate(-w * .27, h * .1), Offset(w * .08, h * .86), 2.4);
+  }
+
+  @override
+  bool shouldRepaint(_CablePainter old) => false;
 }
 
 class _PlatformPainter extends CustomPainter {

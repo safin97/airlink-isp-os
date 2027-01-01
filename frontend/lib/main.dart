@@ -66,7 +66,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeAppLanguage();
   final location = Uri.base;
-  if (const {'office', 'customer'}.contains(zosPartFor(location)?.name)) {
+  if (const {
+    'office',
+    'customer',
+    'admin',
+  }.contains(zosPartFor(location)?.name)) {
     usePathUrlStrategy();
   }
   runApp(zosAppFor(location) ?? const AirLinkApp());

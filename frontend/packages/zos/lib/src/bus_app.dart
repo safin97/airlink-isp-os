@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'browser.dart';
 import 'bus_lines_page.dart' show zosBusPin, zosLineRoutes, zosStationPin;
 import 'client.dart';
+import 'bus_tickets.dart';
 import 'customer_app.dart' show zosPhoneBar;
 import 'frame.dart';
 import 'models.dart';
@@ -277,6 +278,23 @@ class _ZosBusAppState extends State<ZosBusApp> {
           onLanguage: pickLanguage,
           onSignOut: signOut,
         ),
+        if (widget.onSignOut != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(context.zos('busTickets')),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ZosFrame(
+                    language: language,
+                    dayNight: true,
+                    child: ZosBusTickets(client: widget.client),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Expanded(
           child: ZosMapPanel(
             map: ZosMap(

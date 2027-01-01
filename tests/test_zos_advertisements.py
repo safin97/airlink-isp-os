@@ -198,14 +198,17 @@ def test_kit_offer_migration_adds_the_offer_once_and_never_overwrites(client):
     from pathlib import Path
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    from airlink.airlink_offer_seed import DEFAULT_OFFER, DEFAULT_OFFER_ID
+    from airlink.airlink_offer_seed import DEFAULT_OFFER, DEFAULT_OFFER_ID, KIT_TITLE
     from airlink.db import SessionLocal, engine
     from airlink.models import ZosAdvertisement, ZosSetting
     path = Path(__file__).resolve().parents[1] / 'database/versions/c9e1f3a5b7d9_airlink_kit_offer.py'
     spec = importlib.util.spec_from_file_location('kit_offer_migration', path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    assert migration.OFFER == DEFAULT_OFFER
+    # The released 0.1.61 step: the old title, and no cable picture yet.
+    released = {**DEFAULT_OFFER, 'title': KIT_TITLE,
+                'items': [{**i, 'image': ''} if i['unit'] == 'm' else i for i in DEFAULT_OFFER['items']]}
+    assert migration.OFFER == released
 
     def upgrade():
         with engine.begin() as connection:
@@ -230,3 +233,47 @@ def test_kit_offer_migration_adds_the_offer_once_and_never_overwrites(client):
         db.commit()
     upgrade()
     assert client.get('/api/zos/airlink/offers').json()['offers'] == []
+
+
+def test_offer_is_renamed_and_gets_the_cable_picture_unless_the_owner_changed_them(client):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from airlink.airlink_offer_seed import DEFAULT_OFFER_ID, KIT_TITLE, PACKAGE_TITLE, seed_default
+    from airlink.db import SessionLocal, engine
+    from airlink.models import ZosAdvertisement
+    path = Path(__file__).resolve().parents[1] / 'database/versions/d2f4a6b8c0e1_airlink_package_offer_title.py'
+    spec = importlib.util.spec_from_file_location('package_title_migration', path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.KIT_TITLE == KIT_TITLE and migration.PACKAGE_TITLE == PACKAGE_TITLE
+    assert PACKAGE_TITLE == {'en': 'Complete Internet Package', 'ku': 'پاکێجا ئینتەرنێتێ یا تەمام',
+                             'ckb': 'پاکێجی تەواوی ئینتەرنێت', 'ar': 'باقة الإنترنت المتكاملة'}
+
+    def run(step):
+        with engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            step()
+
+    with SessionLocal() as db:
+        row = seed_default(db, confirmed=True)
+        items = [{**i, 'image': ''} if i['unit'] == 'm' else i for i in row.content['items']]
+        row.content = {**row.content, 'title': KIT_TITLE, 'items': items}
+        db.commit()
+    run(migration.upgrade)
+    offer = client.get('/api/zos/airlink/offers').json()['offers'][0]
+    assert offer['title'] == PACKAGE_TITLE and offer['price_iqd'] == 65000 and len(offer['items']) == 4
+    assert [i['image'] for i in offer['items']] == ['asset:litebeam-m5.png', 'asset:tenda-f3.png',
+                                                    'asset:ethernet-cable.png', '']
+    run(migration.downgrade)
+    with SessionLocal() as db:
+        content = db.get(ZosAdvertisement, DEFAULT_OFFER_ID).content
+        assert content['title'] == KIT_TITLE and content['items'][2]['image'] == ''
+        # An owner's own title is never replaced.
+        row = db.get(ZosAdvertisement, DEFAULT_OFFER_ID)
+        row.content = {**row.content, 'title': {**KIT_TITLE, 'en': 'Winter Internet Offer'}}
+        db.commit()
+    run(migration.upgrade)
+    with SessionLocal() as db:
+        assert db.get(ZosAdvertisement, DEFAULT_OFFER_ID).content['title']['en'] == 'Winter Internet Offer'

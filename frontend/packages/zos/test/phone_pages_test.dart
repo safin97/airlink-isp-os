@@ -684,6 +684,7 @@ void main() {
           return (200, me());
         }(),
         'POST /zos/driver/location' => (200, {'ok': true}),
+        'POST /zos/driver/location/stop' => (200, {'ok': true}),
         'GET /zos/driver/order' => (200, {'order': offer}),
         'POST /zos/driver/orders/9/accept' => () {
           offer = {
@@ -745,6 +746,25 @@ void main() {
       'heading': 90,
       'speed': 8,
     });
+    expect(find.text('Sharing your location with KSS'), findsOneWidget);
+
+    // The driver turns GPS off, then on again.
+    await tester.tap(find.byKey(const ValueKey('zos-gps-switch')));
+    await tester.pumpAndSettle();
+    expect(server.seen, contains('POST /zos/driver/location/stop'));
+    expect(
+      find.text(
+        'Location is off. Your car is hidden from the map and gets no orders.',
+      ),
+      findsOneWidget,
+    );
+    expect(onDuty, isTrue); // still working
+    await tester.tap(find.byKey(const ValueKey('zos-gps-switch')));
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for your location…'), findsOneWidget);
+    gps.add(const ZosFix(37.1436, 42.6820, heading: 90, speed: 8));
+    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Sharing your location with KSS'), findsOneWidget);
 
     offer = {...order('sent', withDriver: false), 'km_to_pickup': 0.4};

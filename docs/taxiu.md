@@ -1,0 +1,17 @@
+# Taxiu
+
+Taxiu is the KSS customer taxi mini-app (`kss-taxi`), available from the Home taxi shortcut and inside the existing Transport section. Its black-and-white interface is inspired by common ride-hailing patterns, with original Taxiu branding. KSS Home, Bus and the Transport office/driver screens remain available.
+
+The existing customer identity, taxi dispatch, owner fares, road routing, driver/vehicle/plate tracking, trip chat/sharing, ratings, history and wallet integration remain authoritative. Taxiu adds a two-step booking flow, a collapsible map panel on phones, a side panel on desktops, Standard/Comfort/Van selection, scheduling, payment selection, real trip-history destinations and Taxiu favorites. Quotes are invalidated when locations or vehicle category change; booking stays disabled until the server provides a valid route and fare. No prices, driver availability, bookings or map positions are simulated.
+
+The place picker searches the signed-in customer's recent trip locations. New locations use device GPS or a point selected on the map; it is not a global address-geocoding service. History now returns pickup/destination coordinates only to the authenticated customer who owns those trips. Taxiu favorites and launch counts use the existing Transport visibility restrictions. A hidden Transport section also hides Taxiu.
+
+English, Kurdish Badini, Kurdish Sorani and Arabic labels and RTL layout are included. The Taxiu theme follows the KSS day/night setting. Account, support and Activity navigation use the existing mini-app host. The stable entry URL is `/KSS/customer?app=kss-taxi`.
+
+Implementation: `frontend/packages/zos/lib/src/taxiu.dart`, Taxiu mode in `customer_app.dart`, `trip_map_panel.dart` and `theme.dart`, and KSS launcher/host integration. Backend changes are additive response fields in `customer_history` and scoped Taxiu favorites/visits in `kss_superapp.py`; no schema migration or customer credential changes are required.
+
+Validation uses fake map tiles and isolated API/database fixtures. Tests cover all four languages at 320, 390 and 1280 pixels, day/night switching, map-state preservation, keyboard layout, quote failure/retry, stale-destination clearing, server-priced booking requests, private history, favorites and Transport visibility. Existing customer road-route, Transport phone, launcher, mini-app, catalog and super-app regressions are also run. Test images deliberately use offline tiles and example trip records. Real bookings or payments are not sent during verification.
+
+Existing operational limits still apply: actual GPS/driver availability requires connected devices, unrestricted address search has no configured provider, wallet settlement depends on an enabled payment setup, and physical-device background tracking requires its existing deployment checks. This change does not integrate Uber services or claim full Uber feature parity.
+
+Verification result (31 December 2026): 30 backend tests, 74 launcher/catalog tests, 18 Taxiu tests, 4 existing road-route tests and 13 Transport phone tests passed. The release Web build passed and was installed in the existing local/public preview. HTTP checks verified the Taxiu entry, public release asset equality and unauthenticated history rejection. Customer, staff, driver, trip and wallet snapshots were identical across the backend restart. Android/iOS binaries and physical-device checks were not rerun for this change. Details: `.local/taxiu-verification.json`; rollback source/database/build backup: `.local/taxiu-backup.txt`.

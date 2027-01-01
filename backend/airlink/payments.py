@@ -7,6 +7,7 @@ import json
 import re
 from datetime import datetime, timedelta
 from typing import Literal, Optional
+from types import SimpleNamespace
 from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -282,7 +283,8 @@ def create_provider_payment(order, transport=None):
             try:
                 response = client.post(base + '/protected/v1/payments', headers=headers,
                     json={'monetaryValue': {'amount': order.amount, 'currency': 'IQD'},
-                          'description': 'AirLink recharge ' + order.id[:12], 'expiresIn': 'PT5M'})
+                          'description': getattr(order, 'description', None) or 'AirLink recharge ' + order.id[:12],
+                          'expiresIn': 'PT5M'})
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
                 raise PaymentNotCreated('Could not connect to FIB to create the payment. No payment was submitted. Try again.') from exc
             if response.status_code == 401:
@@ -324,7 +326,7 @@ def fib_deadline(order):
     if order.provider != 'fib':
         return None
     created = getattr(order, 'created_at', None)
-    local = aware(created) + FIB_PAYMENT_WINDOW if created else None
+    local = aware(created) + getattr(order, 'payment_window', FIB_PAYMENT_WINDOW) if created else None
     bank = payment_time((getattr(order, 'checkout', None) or {}).get('valid_until'))
     deadlines = [value for value in (local, bank) if value is not None]
     return min(deadlines) if deadlines else None
@@ -453,27 +455,48 @@ def begin_payment(user_id: int, data: PaymentInput, user=Depends(sas4.sas4_acces
     return begin_customer_payment(user_id, data, user, db, package_profile_id=data.package_profile_id)
 
 
-def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
+def begin_customer_payment(user_id, data, user, db, package_profile_id=None, *, wallet_customer_id=None):
+    # Wallet identity is supplied only by the authenticated KSS route. The card
+    # selection/reservation rules remain identical to the existing FIB flow.
+    provider = 'kss_wallet' if wallet_customer_id else data.provider
+    if wallet_customer_id and data.provider != 'fib':
+        raise HTTPException(422, 'Wallet recharge requires an AirLink card.')
     if data.provider == 'fib':
         section_access.require_any(user, ('fib_recharge',), db, write=True)
     if user_id < 1:
         raise HTTPException(422, 'Invalid AirLink user ID')
     existing = db.get(RechargePayment, data.transaction_id)
     if existing:
-        if existing.user_id != user.id or existing.sas4_user_id != user_id or existing.provider != data.provider:
+        if existing.user_id != user.id or existing.sas4_user_id != user_id or existing.provider != provider:
             raise HTTPException(409, 'Payment request identifier is already in use.')
+        if wallet_customer_id:
+            if existing.quote.get('wallet_customer_id') != wallet_customer_id:
+                raise HTTPException(409, 'Payment request identifier is already in use.')
+            try:
+                same_amount = sas4.money(existing.amount) == sas4.money(data.expected_amount)
+            except ValueError:
+                same_amount = False
+            if not same_amount:
+                raise HTTPException(409, 'This payment request was already used for another amount.')
         return public_order(existing)
     outstanding = db.scalar(select(RechargePayment).where(RechargePayment.user_id == user.id,
         RechargePayment.sas4_user_id == user_id, RechargePayment.status.in_(['creating', 'pending', 'activating', 'paid_review', 'creation_unknown', 'review_required'])).limit(1))
     if outstanding:
+        if wallet_customer_id:
+            raise HTTPException(409, 'An existing payment needs to finish or be reviewed before another recharge.')
         return public_order(outstanding)
     if data.provider == 'fib' and not settings.fib_shared_stock and settings.fib_card_manager_id and data.card_source != 'radius_pin':
         raise HTTPException(409, 'FIB recharge uses only the configured manager’s unused cards in Card System. Refresh the AirLink card quote before paying.')
-    config = shared_gateway(db, data.provider)
-    if not config:
-        raise HTTPException(409, 'This payment method is not configured. Ask the owner to complete Payment setup.')
-    if not can_use_gateway(db, user, data.provider):
-        raise HTTPException(403, 'This payment method is not assigned to your manager account. Ask the owner for access.')
+    if wallet_customer_id:
+        from . import kss_wallet
+        kss_wallet.ready(db)
+        config = SimpleNamespace(environment='production', encrypted_credentials='', user_id=user.id)
+    else:
+        config = shared_gateway(db, data.provider)
+        if not config:
+            raise HTTPException(409, 'This payment method is not configured. Ask the owner to complete Payment setup.')
+        if not can_use_gateway(db, user, data.provider):
+            raise HTTPException(403, 'This payment method is not assigned to your manager account. Ask the owner for access.')
     radius = data.provider == 'fib' and data.card_source == 'radius_pin'
     if data.provider == 'fib':
         if not radius and not settings.fib_shared_stock and not section_access.has_capability(user, 'card_system', db, write=True):
@@ -512,7 +535,7 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
         except (sas4.SAS4Error, httpx.HTTPError):
             raise HTTPException(409, 'AirLink package details could not be verified. No payment was created.') from None
     order = RechargePayment(id=data.transaction_id, user_id=user.id, sas4_user_id=user_id, sas4_username=connection.username,
-        provider=data.provider, environment=config.environment, encrypted_credentials=config.encrypted_credentials,
+        provider=provider, environment=config.environment, encrypted_credentials=config.encrypted_credentials,
         status='creating', amount=str(amount), currency='IQD', quote={
             **{k: quote[k] for k in ('profile_id', 'expiration', 'manager_cost')}, 'merchant_owner_id': config.user_id})
     # Serialize reservation of a payment slot for this subscriber across browser tabs.
@@ -529,6 +552,8 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
         outstanding = db.scalar(select(RechargePayment).where(RechargePayment.user_id == user.id,
             RechargePayment.sas4_user_id == user_id, RechargePayment.status.in_(['creating', 'pending', 'activating', 'paid_review', 'creation_unknown', 'review_required'])).limit(1))
         if outstanding:
+            if wallet_customer_id:
+                raise HTTPException(409, 'An existing payment needs to finish or be reviewed before another recharge.')
             return public_order(outstanding)
         if radius:
             if data.radius_card_id is None or data.radius_series is None:
@@ -614,10 +639,19 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
                     encrypted_pin=cipher().encrypt(candidate['pin'].encode()).decode()))
             elif data.provider == 'fib':
                 db.add(RechargeCardReservation(card_id=card.id, payment_id=order.id))
+            if wallet_customer_id:
+                receipt = kss_wallet.charge_subscription(db, wallet_customer_id, order)
+                order.quote = {**order.quote, 'wallet_customer_id': wallet_customer_id,
+                               'wallet_transaction_id': receipt.id}
+                order.status = 'activating'
+                order.detail = 'KSS Wallet payment verified. Recharging your account.'
             db.commit()
         except IntegrityError:
             db.rollback()
             raise HTTPException(409, 'This payment or card is already reserved. Refresh before paying.')
+        except Exception:
+            db.rollback()
+            raise
     finally:
         try:
             with cache.pipeline() as pipe:
@@ -628,6 +662,10 @@ def begin_customer_payment(user_id, data, user, db, package_profile_id=None):
                     pipe.execute()
         except (RedisError, WatchError):
             pass  # The short-lived reservation expires without risking a repeated payment.
+
+    if wallet_customer_id:
+        activate_paid_order(db, order)
+        return public_order(order)
 
     try:
         order.provider_id, order.checkout = create_provider_payment(order)
@@ -717,6 +755,14 @@ def reconcile_order(db, order):
     db.refresh(order)
     if not claimed or new_status != 'activating':
         return
+    activate_paid_order(db, order)
+
+
+def activate_paid_order(db, order):
+    # Only the caller that committed the activating state may call this once.
+    # A timed-out/abandoned activation is kept for review, never auto-replayed.
+    radius = order.quote.get('fulfillment') == 'radius_pin'
+    auto_card = order.quote.get('fulfillment') in ('saved_pin', 'radius_pin') and order.quote.get('auto_recharge') is True
     actor = db.get(User, order.user_id) if order.user_id else None
     connection = db.get(SAS4UserConnection, order.user_id) if order.user_id else None
     if not actor or not actor.active or (auto_card and not radius and not order.quote.get('shared_saved_stock') and not section_access.has_capability(actor, 'card_system', db, write=True)) or (actor.role not in ('owner', 'manager') and section_access.role_policy(actor, db) is None) or not connection or connection.username != order.sas4_username:
@@ -727,7 +773,7 @@ def reconcile_order(db, order):
         order.status, order.detail = 'paid_review', 'Payment received. Recharge permission changed; activation requires review.'
         db.commit()
         return
-    if actor.role != 'owner' and order.provider == 'fib' and 'fib_recharge' not in section_access.editable(actor, db):
+    if actor.role != 'owner' and order.provider in ('fib', 'kss_wallet') and 'fib_recharge' not in section_access.editable(actor, db):
         order.status, order.detail = 'paid_review', 'Payment received. FIB recharge permission changed; activation requires review.'
         db.commit()
         return
@@ -903,4 +949,10 @@ async def payment_worker(saved_pin_only=False):
             await asyncio.to_thread(process_pending, saved_pin_only)
         except Exception:
             pass  # Retry after transient database failures; no payment is replayed.
+        if not saved_pin_only:
+            try:
+                from . import kss_flights  # flight tickets wait for FIB the same way
+                await asyncio.to_thread(kss_flights.process_pending)
+            except Exception:
+                pass
         await asyncio.sleep(20)

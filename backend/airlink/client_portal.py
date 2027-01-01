@@ -497,7 +497,7 @@ def connection_status(context=Depends(current), db=Depends(get_db)):
     from .customer_probes import service as probes
     _, actor, session, _, _ = context
     snapshot = sessions.snapshot(db, actor)
-    result = {'online': None, 'signal_dbm': None, 'status': 'unavailable', 'collected_at': None}
+    result = {'online': None, 'signal_dbm': None, 'ethernet_mbps': None, 'status': 'unavailable', 'collected_at': None}
     if not snapshot or snapshot['collection_status'] != 'available':
         return result
     rows = [row for row in snapshot['clients'] if str(row.get('id')) == str(session.customer_id)
@@ -515,12 +515,19 @@ def connection_status(context=Depends(current), db=Depends(get_db)):
     signal = row.get('signal_dbm')
     try:
         age = (now() - aware(datetime.fromisoformat(row['telemetry_collected_at']))).total_seconds()
-        fresh = 0 <= age <= 90 and 'signal_dbm' not in row.get('telemetry_stale_fields', [])
+        recent = 0 <= age <= 90
+        stale = row.get('telemetry_stale_fields') or []
     except (KeyError, TypeError, ValueError):
-        fresh = False
-    if (fresh and isinstance(signal, (int, float)) and not isinstance(signal, bool)
-            and -130 <= signal < 0):
+        recent, stale = False, []
+    if (recent and 'signal_dbm' not in stale and isinstance(signal, (int, float))
+            and not isinstance(signal, bool) and -130 <= signal < 0):
         result.update(signal_dbm=signal, status='available', collected_at=row['telemetry_collected_at'])
+    # Only the customer port's link speed; port names and other links stay private.
+    speeds = [link.get('speed_mbps') for link in row.get('ethernet_links') or [] if isinstance(link, dict)]
+    if (recent and 'ethernet_links' not in stale and len(speeds) == 1
+            and isinstance(speeds[0], (int, float)) and not isinstance(speeds[0], bool)
+            and 0 < speeds[0] <= 400000):
+        result.update(ethernet_mbps=speeds[0], status='available', collected_at=row['telemetry_collected_at'])
     return result
 
 

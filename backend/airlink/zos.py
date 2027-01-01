@@ -19,7 +19,7 @@ import subprocess
 import time
 from functools import lru_cache
 from email.message import EmailMessage
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, List, Literal, Optional
 
 import httpx
@@ -27,7 +27,7 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import AfterValidator, BaseModel, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from .db import get_db
 from .models import User, ZosBus, ZosBusLine, ZosCustomer, ZosDriver, ZosEmailCode, ZosOrder, ZosPrice, ZosSession, ZosSetting, ZosStaff, now
@@ -45,12 +45,13 @@ ON_TRIP = ('accepted', 'picked_up')
 
 # What an office account may do. The owner always has all of them.
 STAFF_PERMISSIONS = ('map', 'orders', 'send', 'drivers', 'add_drivers', 'driver_access', 'prices', 'edit_prices',
-                     'buses', 'edit_buses', 'vehicle_models', 'edit_vehicle_models')
+                     'buses', 'edit_buses', 'vehicle_models', 'edit_vehicle_models', 'wallet_withdrawals')
 # Doing something needs seeing it too.
 NEEDS = {'send': 'orders', 'add_drivers': 'drivers', 'driver_access': 'drivers', 'edit_prices': 'prices',
          'edit_buses': 'buses', 'edit_vehicle_models': 'vehicle_models'}
 # Bus lines are added and changed by the owner, unless the owner gives edit_buses.
-ROLE_DEFAULTS = {'manager': ['map', 'orders', 'send', 'drivers', 'add_drivers', 'prices', 'buses'],
+# A manager sees only what the owner chooses for that account.
+ROLE_DEFAULTS = {'manager': [],
                  'viewer': ['map', 'orders', 'drivers', 'prices', 'buses'], 'bus_driver': []}
 # What a driver may do, chosen per driver.
 DRIVER_PERMISSIONS = ('customer_phone', 'refuse')
@@ -58,7 +59,7 @@ GOOGLE_ISSUERS = ('accounts.google.com', 'https://accounts.google.com')
 GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs'
 
 StaffPermission = Literal['map', 'orders', 'send', 'drivers', 'add_drivers', 'driver_access', 'prices', 'edit_prices',
-                          'buses', 'edit_buses', 'vehicle_models', 'edit_vehicle_models']
+                          'buses', 'edit_buses', 'vehicle_models', 'edit_vehicle_models', 'wallet_withdrawals']
 DriverPermission = Literal['customer_phone', 'refuse']
 
 
@@ -248,15 +249,21 @@ class SendInput(BaseModel):
 
 
 class TripInput(BaseModel):
+    scheduled_at: Optional[datetime] = None
+    payment: Literal['cash', 'wallet'] = 'cash'
     pickup: Place
     destination: Place
     route_preference: Literal['fastest', 'shortest'] = 'fastest'
+    mini_app: bool = False
+    category: Literal['standard', 'comfort', 'van'] = 'standard'
 
 
 class QuoteInput(BaseModel):
     pickup: Point
     destination: Point
     route_preference: Literal['fastest', 'shortest'] = 'fastest'
+    mini_app: bool = False
+    category: Literal['standard', 'comfort', 'van'] = 'standard'
 
 
 class SetupInput(BaseModel):
@@ -375,10 +382,22 @@ def order_view(order, db=None, with_driver=True):
     if with_driver and db is not None and order.driver_id:
         driver = db.get(ZosDriver, order.driver_id)
         if driver:
-            data['driver'] = {'id': driver.id, 'vehicle': driver_vehicle(driver), 'name': driver.name, 'phone': driver.phone, 'car': driver.car, 'plate': driver.plate,
+            from .models import KssDriverPhoto
+            photo = db.get(KssDriverPhoto, driver.id)
+            data['driver'] = {'id': driver.id, 'avatar': photo.avatar if photo else None, 'vehicle': driver_vehicle(driver), 'name': driver.name, 'phone': driver.phone, 'car': driver.car, 'plate': driver.plate,
                               'lat': driver.lat, 'lng': driver.lng, 'heading': driver.heading,
                               'updated_at': iso(driver.located_at)}
     return data
+
+
+def kss_apps_given(db, staff):
+    """True when the account may open KSS office → Apps."""
+    return staff.role in ('owner', 'manager')
+
+
+def office_view(db, staff):
+    """The signed-in account, with whether it has KSS apps to edit."""
+    return {**staff_view(staff), 'kss_apps': kss_apps_given(db, staff)}
 
 
 def staff_view(staff):
@@ -519,6 +538,10 @@ def zos_customer(credentials: HTTPAuthorizationCredentials = Depends(bearer), db
     customer = db.get(ZosCustomer, row.subject_id)
     if not customer:
         raise HTTPException(401, 'Session expired; sign in again')
+    from .models import KssCustomerProfile
+    profile = db.get(KssCustomerProfile, customer.id)
+    if profile and profile.disabled:
+        raise HTTPException(403, 'This customer account is inactive. Contact KSS support.')
     return customer
 
 
@@ -551,7 +574,7 @@ def setup_owner(data: SetupInput, request: Request, db=Depends(get_db)):
     db.flush()
     token = open_session(db, 'staff', staff.id)
     db.commit()
-    return {'token': token, 'staff': staff_view(staff)}
+    return {'token': token, 'staff': office_view(db, staff)}
 
 
 @router.post('/login')
@@ -565,7 +588,7 @@ def staff_login(data: StaffLogin, request: Request, db=Depends(get_db)):
     staff.last_login_at = now()
     token = open_session(db, 'staff', staff.id)
     db.commit()
-    return {'token': token, 'staff': staff_view(staff)}
+    return {'token': token, 'staff': office_view(db, staff)}
 
 
 @router.post('/logout')
@@ -576,8 +599,8 @@ def staff_logout(ctx=Depends(office_session), db=Depends(get_db)):
 
 
 @router.get('/me')
-def staff_me(ctx=Depends(office_session)):
-    return staff_view(ctx.staff)
+def staff_me(ctx=Depends(office_session), db=Depends(get_db)):
+    return office_view(db, ctx.staff)
 
 
 @router.post('/password')
@@ -589,7 +612,7 @@ def staff_password(data: ChangePassword, request: Request, ctx=Depends(office_se
     ctx.staff.must_change_password = False
     end_sessions(db, 'staff', ctx.staff.id, keep=ctx.session.digest)
     db.commit()
-    return staff_view(ctx.staff)
+    return office_view(db, ctx.staff)
 
 
 @router.get('/staff')
@@ -609,6 +632,33 @@ def staff_create(data: StaffInput, ctx=Depends(owner_only), db=Depends(get_db)):
     validate_staff_bus(db, data.role, data.bus_id, permissions)
     staff = ZosStaff(username=data.username, name=data.name, password_hash=hasher.hash(data.password), role=data.role,
                      bus_id=data.bus_id, permissions=staff_permissions(permissions), status='active', must_change_password=True)
+    db.add(staff)
+    db.commit()
+    return staff_view(staff)
+
+
+class BusDriverInput(BaseModel):
+    name: text(80)
+    username: Username
+    password: NewPassword
+    bus_id: str = Field(min_length=1, max_length=36)
+
+
+@router.get('/bus-drivers/buses')
+def bus_driver_buses(ctx=Depends(allow('add_drivers')), db=Depends(get_db)):
+    """The buses a new bus driver can be given, for the Drivers page."""
+    lines = {line.id: line for line in db.scalars(select(ZosBusLine))}
+    return {'buses': [bus_view(bus, lines) for bus in db.scalars(select(ZosBus).order_by(ZosBus.number))]}
+
+
+@router.post('/bus-drivers', status_code=201)
+def bus_driver_create(data: BusDriverInput, ctx=Depends(allow('add_drivers')), db=Depends(get_db)):
+    """A bus driver account: it sees only its own bus and shares GPS from it."""
+    if db.scalar(select(ZosStaff).where(ZosStaff.username == data.username)):
+        raise HTTPException(409, 'This username is already used')
+    validate_staff_bus(db, 'bus_driver', data.bus_id, [])
+    staff = ZosStaff(username=data.username, name=data.name, password_hash=hasher.hash(data.password), role='bus_driver',
+                     bus_id=data.bus_id, permissions=staff_permissions([]), status='active', must_change_password=True)
     db.add(staff)
     db.commit()
     return staff_view(staff)
@@ -906,10 +956,20 @@ def send_car(order_id: int, data: SendInput, ctx=Depends(allow('send')), db=Depe
     driver = db.get(ZosDriver, data.driver_id)
     if not driver or driver.status != 'active':
         raise HTTPException(404, 'Driver not found')
+    # Use the same driver lock as automatic dispatch to prevent double assignment.
+    db.execute(update(ZosDriver).where(ZosDriver.id == driver.id).values(on_duty=ZosDriver.on_duty))
+    db.refresh(order)
+    if order.status not in ('new', 'sent'):
+        raise HTTPException(409, 'A driver already took this order')
     if driver.id not in {d.id for d in free_drivers(db)} and driver.id != order.driver_id:
         raise HTTPException(409, 'This car is not free now')
-    touch(order, 'sent', driver.id)
+    changed = db.execute(update(ZosOrder).where(ZosOrder.id == order.id,
+        ZosOrder.status == order.status, ZosOrder.updated_at == order.updated_at).values(
+        status='sent', driver_id=driver.id, updated_at=now()).execution_options(synchronize_session=False)).rowcount
+    if changed != 1:
+        raise HTTPException(409, 'This order changed. Please reload.')
     db.commit()
+    db.refresh(order)
     return order_view(order, db)
 
 
@@ -1017,6 +1077,17 @@ def driver_location(data: Location, driver=Depends(zos_driver), db=Depends(get_d
     return {'ok': True}
 
 
+@router.post('/driver/location/stop')
+def driver_location_stop(driver=Depends(zos_driver), db=Depends(get_db)):
+    """The driver turned GPS off: hide the car from the map and from new orders."""
+    if driver.id in busy_driver_ids(db):
+        raise HTTPException(409, 'Finish the trip first')
+    driver.located_at = None
+    release_offers(db, driver)
+    db.commit()
+    return {'ok': True}
+
+
 @router.post('/driver/duty')
 def driver_duty(data: DutyInput, driver=Depends(zos_driver), db=Depends(get_db)):
     if not data.on_duty and driver.id in busy_driver_ids(db):
@@ -1034,7 +1105,11 @@ def driver_order_row(db, driver):
 
 
 def driver_order_data(order, driver):
+    from sqlalchemy.orm import object_session
+    from .kss_taxi import view
     data = order_view(order, with_driver=False)
+    db = object_session(order)
+    if db is not None: data['mini_app'] = view(db, order)
     if 'customer_phone' not in (driver.permissions or []):
         data['customer_phone'] = None
     if driver.lat is not None:
@@ -1078,6 +1153,10 @@ def customer_config(db=Depends(get_db)):
 
 
 def signed_in(db, customer):
+    from .models import KssCustomerProfile
+    profile = db.get(KssCustomerProfile, customer.id)
+    if profile and profile.disabled:
+        raise HTTPException(403, 'This customer account is inactive. Contact KSS support.')
     token = open_session(db, 'customer', customer.id)
     db.commit()
     return {'token': token, 'customer': customer_view(customer)}
@@ -1236,7 +1315,11 @@ def customer_phone(data: PhoneInput, customer=Depends(zos_customer), db=Depends(
 @router.post('/customer/quote')
 def customer_quote(data: QuoteInput, customer=Depends(zos_customer), db=Depends(get_db)):
     a, b = data.pickup.in_area(), data.destination.in_area()
-    options = customer_route_quotes(price_settings(db), a, b)
+    from .kss_taxi import prices as mini_prices
+    if data.mini_app:
+        from .kss_services import access
+        access(db, 'zos', customer)
+    options = customer_route_quotes(mini_prices(db, data.category) if data.mini_app else price_settings(db), a, b)
     return {**options[data.route_preference], 'route_options': list(options.values())}
 
 
@@ -1247,18 +1330,33 @@ def customer_order_row(db, customer):
 
 @router.post('/customer/orders', status_code=201)
 def customer_order(data: TripInput, customer=Depends(zos_customer), db=Depends(get_db)):
+    from .kss_apps import check_service_open
+    check_service_open(db, 'zos')
     a, b = data.pickup.in_area(), data.destination.in_area()
     if not customer.phone:
         raise HTTPException(409, 'Add your phone number first, so the driver can call you')
     if customer_order_row(db, customer):
         raise HTTPException(409, 'You already have an open order')
-    price = customer_route_quotes(price_settings(db), a, b)[data.route_preference]
+    from .kss_taxi import prices as mini_prices
+    if data.mini_app:
+        from .kss_services import access
+        access(db, 'zos', customer)
+    if data.scheduled_at and (data.scheduled_at.tzinfo is None or not now()+timedelta(minutes=10) <= data.scheduled_at <= now()+timedelta(days=30)):
+        raise HTTPException(422, 'Schedule rides between 10 minutes and 30 days from now.')
+    price = customer_route_quotes(mini_prices(db, data.category) if data.mini_app else price_settings(db), a, b)[data.route_preference]
     order = ZosOrder(customer_id=customer.id, customer_name=customer.name, customer_phone=customer.phone,
                      pickup_name=a.name, pickup_lat=a.lat, pickup_lng=a.lng,
                      destination_name=b.name, destination_lat=b.lat, destination_lng=b.lng,
                      km=price['km'], price=price['price'], currency=price['currency'], road_route=price['route'],
                      status='new', refused_by=[])
     db.add(order)
+    if data.mini_app:
+        from .models import KssTaxiTrip
+        from .kss_taxi import match
+        db.flush()
+        trip = KssTaxiTrip(order_id=order.id, category=data.category, scheduled_at=data.scheduled_at, payment=data.payment, automatic=True)
+        db.add(trip); db.flush()
+        match(db, order, trip)
     db.commit()
     return customer_order_data(order, db)
 
@@ -1266,6 +1364,8 @@ def customer_order(data: TripInput, customer=Depends(zos_customer), db=Depends(g
 def customer_order_data(order, db):
     data = order_view(order, db, with_driver=order.status in ON_TRIP + ('done',))
     data.pop('driver_id', None)
+    from .kss_taxi import view
+    data['mini_app'] = view(db, order)
     return data
 
 
@@ -1698,3 +1798,14 @@ def bus_stop_sharing(bus=Depends(gps_bus), db=Depends(get_db)):
     bus.located_at = None
     db.commit()
     return {'ok': True}
+
+
+@router.get('/customer/history')
+def customer_history(customer=Depends(zos_customer), db=Depends(get_db)):
+    from .kss_taxi import view as mini_view
+    rows = db.query(ZosOrder).filter_by(customer_id=customer.id).order_by(ZosOrder.created_at.desc()).limit(100).all()
+    return {'orders': [{'id':r.id, 'pickup_name':r.pickup_name, 'destination_name':r.destination_name,
+                        'pickup': {'name': r.pickup_name, 'lat': r.pickup_lat, 'lng': r.pickup_lng},
+                        'destination': {'name': r.destination_name, 'lat': r.destination_lat, 'lng': r.destination_lng},
+                        'km':r.km, 'price':r.price, 'currency':r.currency, 'status':r.status,
+                        'rating':r.rating, 'created_at':r.created_at, 'mini_app': mini_view(db, r)} for r in rows]}

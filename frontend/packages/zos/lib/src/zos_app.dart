@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 
 import 'accounts_page.dart';
+import 'admin_overview.dart';
 import 'appearance.dart';
 import 'client.dart';
 import 'vehicle_models_page.dart';
@@ -32,10 +33,22 @@ class ZosApp extends StatefulWidget {
     this.onAccountChanged,
     this.tileProvider,
     this.advertisementsBuilder,
+    this.appsBuilder,
+    this.admin = false,
+    this.managementOnly = false,
   });
 
   final ZosLiveFeed feed;
+
+  /// The owner's admin panel: an Overview page first, then every page.
+  final bool admin;
+
+  /// Global KSS pages have their own workspace, with no Transport tools.
+  final bool managementOnly;
   final WidgetBuilder? advertisementsBuilder;
+
+  /// KSS office → Apps: the owner's home app list and items (owner only).
+  final WidgetBuilder? appsBuilder;
 
   /// Reads and changes orders, drivers and prices on the ZOS server.
   final ZosCall? call;
@@ -61,6 +74,7 @@ class ZosApp extends StatefulWidget {
 }
 
 enum ZosPage {
+  overview,
   liveMap,
   busLiveMap,
   orders,
@@ -70,27 +84,44 @@ enum ZosPage {
   vehicles,
   accounts,
   advertisements,
+  apps,
 }
 
 class _ZosAppState extends State<ZosApp> {
   late ZosLanguage language = widget.language;
-  late ZosPage page = pages.first;
+  // An account with no pages yet shows a message instead.
+  late ZosPage page =
+      pages.firstOrNull ??
+      (widget.managementOnly ? ZosPage.apps : ZosPage.liveMap);
 
   ZosStaffAccount? get account => widget.account;
   bool can(String permission) => account?.can(permission) ?? true;
   bool get owner => account?.owner ?? false;
 
-  List<ZosPage> get pages => [
-    if (can('map')) ZosPage.liveMap,
-    if (can('orders')) ZosPage.orders,
-    if (can('drivers')) ZosPage.drivers,
-    if (can('prices')) ZosPage.prices,
-    if (can('buses')) ZosPage.buses,
-    if (can('buses')) ZosPage.busLiveMap,
-    if (can('vehicle_models')) ZosPage.vehicles,
-    if (owner) ZosPage.accounts,
-    if (owner && widget.advertisementsBuilder != null) ZosPage.advertisements,
-  ];
+  List<ZosPage> get pages => widget.managementOnly
+      ? [
+          if ((owner || account?.kssApps == true) && widget.appsBuilder != null)
+            ZosPage.apps,
+          if (owner) ZosPage.accounts,
+          if (owner && widget.advertisementsBuilder != null)
+            ZosPage.advertisements,
+        ]
+      : [
+          if (widget.admin && owner && widget.call != null) ZosPage.overview,
+          if (can('map')) ZosPage.liveMap,
+          if (can('orders')) ZosPage.orders,
+          if (can('drivers')) ZosPage.drivers,
+          if (can('prices')) ZosPage.prices,
+          if (can('buses')) ZosPage.buses,
+          if (can('buses')) ZosPage.busLiveMap,
+          if (can('vehicle_models')) ZosPage.vehicles,
+          if (owner) ZosPage.accounts,
+          if (owner && widget.advertisementsBuilder != null)
+            ZosPage.advertisements,
+          // The server enables Apps for managers, including creating their first app.
+          if ((owner || account?.kssApps == true) && widget.appsBuilder != null)
+            ZosPage.apps,
+        ];
 
   @override
   void didUpdateWidget(ZosApp old) {
@@ -164,9 +195,16 @@ class _ZosAppState extends State<ZosApp> {
                               can('edit_vehicle_models') &&
                               (owner || account?.role == 'manager'),
                         ),
+                      ZosPage.overview when call != null => AdminOverview(
+                        call: call,
+                        pages: pages,
+                        onOpen: (value) => setState(() => page = value),
+                      ),
                       ZosPage.advertisements
                           when widget.advertisementsBuilder != null =>
                         widget.advertisementsBuilder!(context),
+                      ZosPage.apps when widget.appsBuilder != null =>
+                        widget.appsBuilder!(context),
                       ZosPage.accounts when call != null => AccountsPage(
                         call: call,
                         me: account,
@@ -439,6 +477,7 @@ class _Rail extends StatelessWidget {
   final VoidCallback? onSignOut;
 
   static const _items = {
+    ZosPage.overview: (Icons.dashboard_outlined, 'overview'),
     ZosPage.liveMap: (Icons.map_outlined, 'liveMap'),
     ZosPage.busLiveMap: (Icons.directions_bus, 'busLiveMap'),
     ZosPage.orders: (Icons.receipt_long_outlined, 'orders'),
@@ -448,6 +487,7 @@ class _Rail extends StatelessWidget {
     ZosPage.vehicles: (Icons.view_in_ar_outlined, 'vehicleModels'),
     ZosPage.accounts: (Icons.admin_panel_settings_outlined, 'accounts'),
     ZosPage.advertisements: (Icons.campaign_outlined, 'advertisements'),
+    ZosPage.apps: (Icons.apps_rounded, 'apps'),
   };
 
   @override

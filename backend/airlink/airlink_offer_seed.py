@@ -7,15 +7,17 @@ def text(en, ku, ckb, ar):
 
 OLD_KIT_TITLE = text('Home Internet Starter Package', 'پاکێجا دەستپێکا ئینتەرنێتا مالێ', 'پاکێجی دەستپێکی ئینتەرنێتی ماڵ', 'باقة الإنترنت المنزلية المتكاملة')
 KIT_TITLE = text('Complete Internet Kit', 'کیتا ئینتەرنێتێ یا تەمام', 'کیتی تەواوی ئینتەرنێت', 'عُدّة الإنترنت المتكاملة')
+# The owner's name for the offer since 2026-12-28 (0.1.62).
+PACKAGE_TITLE = text('Complete Internet Package', 'پاکێجا ئینتەرنێتێ یا تەمام', 'پاکێجی تەواوی ئینتەرنێت', 'باقة الإنترنت المتكاملة')
 
 DEFAULT_OFFER = {
-    'title': KIT_TITLE,
+    'title': PACKAGE_TITLE,
     'description': text('Everything you need to get connected.', 'هەمی تشتێن پێدڤی بۆ گرێدانێ.', 'هەموو ئەوەی بۆ پەیوەستبوون پێویستتە.', 'كل ما تحتاجه للاتصال.'),
     'price_iqd': 65000,
     'items': [
         {'name': text('Ubiquiti LiteBeam M5', 'Ubiquiti LiteBeam M5', 'Ubiquiti LiteBeam M5', 'Ubiquiti LiteBeam M5'), 'quantity': 1, 'unit': 'item', 'image': 'asset:litebeam-m5.png'},
         {'name': text('Tenda F3 Wi-Fi Router', 'ڕاوتەرا وایفایێ Tenda F3', 'ڕاوتەری وایفای Tenda F3', 'راوتر Wi-Fi ‏Tenda F3'), 'quantity': 1, 'unit': 'item', 'image': 'asset:tenda-f3.png'},
-        {'name': text('Ethernet cable', 'کەیبلا ئێثەرنێتێ', 'کێبڵی ئیثرنێت', 'كابل إيثرنت'), 'quantity': 20, 'unit': 'm', 'image': ''},
+        {'name': text('Ethernet cable', 'کەیبلا ئێثەرنێتێ', 'کێبڵی ئیثرنێت', 'كابل إيثرنت'), 'quantity': 20, 'unit': 'm', 'image': 'asset:ethernet-cable.png'},
         {'name': text('Internet subscription', 'بەشداربوونا ئینتەرنێتێ', 'بەشداری ئینتەرنێت', 'اشتراك إنترنت'), 'quantity': 1, 'unit': 'month', 'image': ''},
     ],
 }
@@ -69,10 +71,10 @@ def seed_packages(db):
 
 
 def rename_kit(db):
-    """The seeded kit offer is now called Complete Internet Kit, unless the owner renamed it."""
+    """The seeded offer is now called Complete Internet Package, unless the owner renamed it."""
     row = db.get(ZosAdvertisement, DEFAULT_OFFER_ID)
-    if row and (row.content or {}).get('title') == OLD_KIT_TITLE:
-        row.content = {**row.content, 'title': dict(KIT_TITLE)}
+    if row and (row.content or {}).get('title') in (OLD_KIT_TITLE, KIT_TITLE):
+        row.content = {**row.content, 'title': dict(PACKAGE_TITLE)}
         row.version += 1
         row.updated_at = now()
         db.commit()

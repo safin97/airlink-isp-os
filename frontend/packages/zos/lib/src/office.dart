@@ -21,10 +21,20 @@ class ZosOffice extends StatefulWidget {
     this.onLanguageChanged,
     this.tileProvider,
     this.advertisementsBuilder,
+    this.appsBuilder,
+    this.adminOnly = false,
+    this.managementOnly = false,
   });
 
   final ZosClient client;
+
+  /// The admin panel at /admin: only the KSS owner gets in.
+  final bool adminOnly;
+
+  /// KSS-wide management, outside the Transport app. Reuses office sign-in.
+  final bool managementOnly;
   final WidgetBuilder? advertisementsBuilder;
+  final WidgetBuilder? appsBuilder;
   final ZosLanguage language;
   final ValueChanged<ZosLanguage>? onLanguageChanged;
   final TileProvider? tileProvider;
@@ -71,7 +81,11 @@ class _ZosOfficeState extends State<ZosOffice> {
     try {
       if (widget.client.signedIn) {
         try {
-          return signedIn(await widget.client.call('/zos/me'));
+          final me = await widget.client.call('/zos/me');
+          if (!widget.adminOnly || (me is Map && me['role'] == 'owner')) {
+            return signedIn(me);
+          }
+          await leave();
         } on ZosError catch (e) {
           if (e.status != 401) rethrow;
         }
@@ -100,7 +114,21 @@ class _ZosOfficeState extends State<ZosOffice> {
   Future<void> signIn(String path, Map<String, Object?> body) async {
     final data = await widget.client.call(path, method: 'POST', body: body);
     widget.client.keep('${data['token']}');
+    if (widget.adminOnly && data['staff']?['role'] != 'owner') {
+      await leave();
+      throw ZosError('Only the KSS owner can open the admin panel', 403);
+    }
     signedIn(data['staff']);
+  }
+
+  /// Ends a session that may not use this page, without changing the screen.
+  Future<void> leave() async {
+    try {
+      await widget.client.call('/zos/logout', method: 'POST');
+    } catch (_) {
+      // The token is forgotten below either way.
+    }
+    widget.client.forget();
   }
 
   Future<void> signOut() async {
@@ -116,7 +144,7 @@ class _ZosOfficeState extends State<ZosOffice> {
   @override
   Widget build(BuildContext context) {
     if (stage == _Stage.ready && account != null) {
-      if (account!.busDriver) {
+      if (account!.busDriver && !widget.managementOnly) {
         return ZosBusApp(
           key: ValueKey('zos-bus-account-${account!.id}'),
           client: widget.client,
@@ -129,6 +157,9 @@ class _ZosOfficeState extends State<ZosOffice> {
       return ZosApp(
         key: const ValueKey('zos-office'),
         advertisementsBuilder: widget.advertisementsBuilder,
+        appsBuilder: widget.appsBuilder,
+        admin: widget.adminOnly,
+        managementOnly: widget.managementOnly,
         feed: feed,
         call: widget.client.call,
         client: widget.client,
@@ -182,6 +213,7 @@ class _ZosOfficeState extends State<ZosOffice> {
                 onSignOut: signOut,
               ),
               _ => _SignInForm(
+                admin: widget.adminOnly,
                 language: language,
                 onLanguage: pickLanguage,
                 onSend: (username, password) => signIn('/zos/login', {
@@ -223,7 +255,10 @@ class _SignInForm extends StatefulWidget {
     required this.language,
     required this.onLanguage,
     required this.onSend,
+    this.admin = false,
   });
+
+  final bool admin;
 
   final ZosLanguage language;
   final ValueChanged<ZosLanguage> onLanguage;
@@ -246,8 +281,10 @@ class _SignInFormState extends State<_SignInForm> with _Sending {
       child: ZosNarrow(
         children: [
           ZosSignInHeader(
-            title: context.zos('officeTitle'),
-            subtitle: context.zos('officeSubtitle'),
+            title: context.zos(widget.admin ? 'adminTitle' : 'officeTitle'),
+            subtitle: context.zos(
+              widget.admin ? 'adminSubtitle' : 'officeSubtitle',
+            ),
             language: widget.language,
             onLanguage: widget.onLanguage,
           ),

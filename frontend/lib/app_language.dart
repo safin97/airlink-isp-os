@@ -5,6 +5,8 @@ import 'translations.dart';
 import 'client_badini.dart';
 import 'client_arabic.dart';
 import 'airlink_promo_words.dart';
+import 'kss_words.dart';
+import 'kss_mini_words.dart';
 import 'app_theme.dart';
 
 enum AppLanguage {
@@ -44,7 +46,7 @@ void setAppLanguage(AppLanguage language) {
 String tr(String text) {
   final language = appLanguage.value;
   if (language == AppLanguage.english) return text;
-  final promo = airlinkPromoWords[text];
+  final promo = kssMiniWords[text] ?? kssSuperWords[text] ?? airlinkPromoWords[text];
   if (promo != null) {
     return promo[switch (language) {
       AppLanguage.badini => 0,
@@ -114,6 +116,20 @@ class AppText extends StatelessWidget {
   );
 }
 
+class KssLanguageScope extends InheritedWidget {
+  const KssLanguageScope({
+    super.key,
+    required this.allowed,
+    required super.child,
+  });
+  final List<String> allowed;
+  static List<String>? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KssLanguageScope>()?.allowed;
+  @override
+  bool updateShouldNotify(KssLanguageScope oldWidget) =>
+      allowed != oldWidget.allowed;
+}
+
 class LanguageSelector extends StatelessWidget {
   const LanguageSelector({super.key, this.compact = false});
   final bool compact;
@@ -129,6 +145,9 @@ class LanguageSelector extends StatelessWidget {
       initialValue: language,
       onSelected: setAppLanguage,
       itemBuilder: (context) => AppLanguage.values
+          .where(
+            (item) => KssLanguageScope.of(context)?.contains(item.code) ?? true,
+          )
           .map(
             (item) => CheckedPopupMenuItem<AppLanguage>(
               value: item,

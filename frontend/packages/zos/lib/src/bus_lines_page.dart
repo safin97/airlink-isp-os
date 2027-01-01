@@ -1026,15 +1026,16 @@ Marker zosBusPin(ZosBusSpot spot) => Marker(
 
 Marker zosStationPin(ZosStation s, int index, int count) => Marker(
   point: s.point,
-  width: 34,
-  height: 34,
+  width: 22,
+  height: 22,
   child: Semantics(
     label: s.name,
     child: ZosStationBadge(index: index, count: count),
   ),
 );
 
-/// A numbered station: blue at the first station, orange at the final one.
+/// A station dot, with no number: blue at the first station, orange at the
+/// final one, white between.
 class ZosStationBadge extends StatelessWidget {
   const ZosStationBadge({super.key, required this.index, required this.count});
   final int index;
@@ -1050,20 +1051,12 @@ class ZosStationBadge extends StatelessWidget {
         ? ZosColors.busBack
         : ZosColors.white;
     return Container(
-      width: 34,
-      height: 34,
-      alignment: Alignment.center,
+      width: 22,
+      height: 22,
       decoration: BoxDecoration(
         color: fill,
         shape: BoxShape.circle,
         border: Border.all(color: ZosColors.black, width: 2.5),
-      ),
-      child: Text(
-        '${index + 1}',
-        style: TextStyle(
-          fontWeight: FontWeight.w800,
-          color: first || last ? ZosColors.white : ZosColors.black,
-        ),
       ),
     );
   }

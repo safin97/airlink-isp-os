@@ -43,6 +43,20 @@ class FakeServer {
       return Future.value({'drivers': drivers});
     }
     if (refuseWith != null) return Future.error(Exception(refuseWith));
+    if (path == '/zos/bus-drivers/buses') {
+      return Future.value({
+        'buses': [
+          {'id': 'b1', 'number': 'B-7', 'plate': 'P7'},
+        ],
+      });
+    }
+    if (path == '/zos/bus-drivers') {
+      final data = Map<String, dynamic>.from(body as Map);
+      calls.add(
+        'bus driver ${data['name']} ${data['username']} ${data['bus_id']}',
+      );
+      return Future.value({'id': 's9', 'role': 'bus_driver'});
+    }
     if (path == '/zos/drivers') {
       final data = Map<String, dynamic>.from(body as Map);
       calls.add('made ${data['name']} ${data['phone']} ${data['password']}');
@@ -143,6 +157,38 @@ void main() {
       find.text(
         'Could not change the account: This driver is on a trip; stop the account after the trip',
       ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('make a bus driver account from the Drivers page', (
+    tester,
+  ) async {
+    final server = await openDrivers(tester);
+    await tester.tap(find.byKey(const ValueKey('zos-new-driver-kind-bus')));
+    await tester.pumpAndSettle();
+    expect(server.calls, contains('GET /zos/bus-drivers/buses'));
+    expect(find.byKey(const ValueKey('zos-new-driver-phone')), findsNothing);
+    expect(find.byKey(const ValueKey('zos-new-driver-plate')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('zos-new-driver-make')));
+    await tester.pump();
+    expect(find.text('Choose a bus for this driver'), findsOneWidget);
+
+    Future<void> type(String key, String text) =>
+        tester.enterText(find.byKey(ValueKey('zos-new-driver-$key')), text);
+    await type('name', 'Bus Ali');
+    await type('username', 'Bus-Ali');
+    await type('password', 'first-pass-1');
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B-7 · P7').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('zos-new-driver-make')));
+    await tester.pumpAndSettle();
+    expect(server.calls, contains('bus driver Bus Ali bus-ali b1'));
+    expect(
+      find.text('Account made. Bus Ali signs in with bus-ali.'),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox());

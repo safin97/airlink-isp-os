@@ -7,11 +7,14 @@ import 'airlink_promotions.dart';
 import 'airlink_advertisements.dart';
 import 'app_workspace.dart';
 import 'app_language.dart';
+import 'kss_ads.dart';
+import 'kss_apps.dart';
 
 /// KSS is the project that contains Transport and the other service apps.
 /// It has its own addresses and sign-ins,
 /// separate from AirLink OS:
 /// - /KSS: the business app launcher,
+/// - /KSS/manage: KSS sections, apps, items and accounts,
 /// - /KSS/office: the Transport office (owner, managers, view only),
 /// - /KSS/customer: the customer app launcher,
 /// - /KSS/customer/zos: the Transport customer phone page,
@@ -25,11 +28,16 @@ ZosPart? zosPartFor(Uri uri) {
       .replaceFirst(RegExp(r'/+$'), '')
       .replaceFirst(RegExp(r'^/kss(?=/|$)'), '/zos');
   return switch (path) {
-    '/zos' || '/zos/office' || '/zos/airlink-company' => ZosPart.office,
+    '/zos' ||
+    '/zos/manage' ||
+    '/zos/office' ||
+    '/zos/airlink-company' => ZosPart.office,
     '/zos/customer' ||
     '/zos/customer/zos' ||
     '/zos/customer/airlink-company' => ZosPart.customer,
     '/zos/driver' => ZosPart.driver,
+    // The owner's admin panel: /admin or /KSS/admin.
+    '/admin' || '/zos/admin' => ZosPart.admin,
     '/zos/bus' => ZosPart.bus,
     _ => null,
   };
@@ -41,17 +49,33 @@ Widget? zosAppFor(Uri uri) {
   final airlink = path.endsWith('/airlink-company');
   final part = zosPartFor(uri);
   if (part == null) return null;
+  // /KSS?screen: the ads full screen, for a TV.
+  if (uri.queryParameters.containsKey('screen') &&
+      RegExp(r'^/(kss|zos)$').hasMatch(path)) {
+    return const KssAdScreen();
+  }
   if (part == ZosPart.office) {
     final isOffice = uri.path
         .toLowerCase()
         .replaceFirst(RegExp(r'/+$'), '')
         .endsWith('/office');
-    return AppWorkspace(
+    return KssWorkspace(
+      homePath: '/KSS',
+      initialManagement: path.endsWith('/manage'),
+      managementBuilder: (_) => const ZosWebApp(
+        part: ZosPart.office,
+        embedded: true,
+        management: true,
+      ),
+      defaults: workspaceApps,
+      serviceBuilders: kssRideBuilders(),
+      initialSectionId: uri.queryParameters['section'],
       initialAppId: airlink
           ? 'airlink-company'
           : isOffice
           ? 'zos'
-          : null,
+          : uri.queryParameters['app'],
+      banner: kssAdBanner,
       appBuilders: {
         'airlink-company': (_) => const AirLinkPromotions(),
         'zos': (_) => const ZosWebApp(part: ZosPart.office, embedded: true),
@@ -60,6 +84,8 @@ Widget? zosAppFor(Uri uri) {
   }
   if (part == ZosPart.customer) {
     return zosCustomerWorkspace(
+      openApp: uri.queryParameters['app'],
+      openSection: uri.queryParameters['section'],
       openAirLink: airlink,
       openZos: uri.path
           .toLowerCase()
@@ -72,26 +98,52 @@ Widget? zosAppFor(Uri uri) {
 
 /// Shared by the customer web address and the dedicated mobile entrypoint.
 /// The customer's existing token store stays with the KSS customer app.
-AppWorkspace zosCustomerWorkspace({
+KssWorkspace zosCustomerWorkspace({
   bool openZos = false,
   bool openAirLink = false,
+  String? openApp,
+  String? openSection,
   ZosStore? store,
-}) => AppWorkspace(
+}) => KssWorkspace(
   homePath: '/KSS/customer',
+  store: store,
+  serviceBuilders: kssRideBuilders(store: store),
   headline: 'Your everyday services.',
   footer: 'More services are coming soon.',
-  apps: customerWorkspaceApps,
+  defaults: customerWorkspaceApps,
+  banner: kssAdBanner,
+  initialSectionId: openSection,
   initialAppId: openAirLink
       ? 'airlink-company'
       : openZos
       ? 'zos'
-      : null,
+      : openApp,
   appBuilders: {
     'airlink-company': (_) => const AirLinkPromotions(),
     'zos': (_) =>
         ZosWebApp(part: ZosPart.customer, store: store, embedded: true),
   },
 );
+
+Map<String, WidgetBuilder> kssRideBuilders({ZosStore? store}) => {
+  'taxi': (_) => ZosWebApp(
+    part: ZosPart.customer,
+    store: store,
+    embedded: true,
+    initialRide: CustomerRide.taxi,
+    taxiu: true,
+  ),
+  'bus': (_) => ZosWebApp(
+    part: ZosPart.customer,
+    store: store,
+    embedded: true,
+    initialRide: CustomerRide.bus,
+  ),
+};
+
+/// The sliding ads above the app tiles. Its button opens the chosen app.
+Widget kssAdBanner(ValueChanged<String> openApp) =>
+    KssAdBanner(onOpenApp: openApp);
 
 class ZosWebApp extends StatefulWidget {
   const ZosWebApp({
@@ -100,6 +152,9 @@ class ZosWebApp extends StatefulWidget {
     this.linkKey,
     this.store,
     this.embedded = false,
+    this.management = false,
+    this.initialRide,
+    this.taxiu = false,
   });
   final ZosPart part;
   final ZosStore? store;
@@ -107,6 +162,9 @@ class ZosWebApp extends StatefulWidget {
   /// Workspace content shares the host navigator so its toolbar remains
   /// accessible. Standalone driver and bus entries keep their own app.
   final bool embedded;
+  final bool management;
+  final CustomerRide? initialRide;
+  final bool taxiu;
 
   /// The bus GPS link key, for /KSS/bus only.
   final String? linkKey;
@@ -141,10 +199,29 @@ class _ZosWebAppState extends State<ZosWebApp> {
           client: client,
           language: zosLanguage,
           onLanguageChanged: pick,
+          managementOnly: widget.management,
+          advertisementsBuilder: widget.management
+              ? (_) => AirLinkAdvertisements(client: client)
+              : null,
+          appsBuilder: widget.management
+              ? (_) => KssAppsPage(client: client, defaults: workspaceApps)
+              : null,
+        ),
+        ZosPart.admin => ZosOffice(
+          client: client,
+          adminOnly: true,
+          language: zosLanguage,
+          onLanguageChanged: pick,
           advertisementsBuilder: (_) => AirLinkAdvertisements(client: client),
+          appsBuilder: (_) =>
+              KssAppsPage(client: client, defaults: workspaceApps),
         ),
         ZosPart.customer => ZosCustomerApp(
           client: client,
+          taxiu: widget.taxiu,
+          initialRide: widget.initialRide,
+          autoLocate: widget.initialRide == CustomerRide.taxi,
+          lockRide: widget.initialRide != null,
           language: zosLanguage,
           onLanguageChanged: pick,
         ),
@@ -165,7 +242,9 @@ class _ZosWebAppState extends State<ZosWebApp> {
         valueListenable: zosAppearance,
         builder: (context, brightness, _) => MaterialApp(
           theme: zosTheme(brightness),
-          title: '${tr('Transport')} · KSS',
+          title: widget.part == ZosPart.admin
+              ? '${tr('Admin panel')} · KSS'
+              : '${tr('Transport')} · KSS',
           debugShowCheckedModeBanner: false,
           // Arabic layout direction with dedicated Badini control translations.
           locale: Locale(language.rtl ? 'ar' : 'en'),

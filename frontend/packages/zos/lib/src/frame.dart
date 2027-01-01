@@ -6,7 +6,8 @@ import 'strings.dart';
 import 'theme.dart';
 
 /// Which ZOS app an address opens.
-enum ZosPart { office, customer, driver, bus }
+/// admin: the owner-only admin panel at /admin.
+enum ZosPart { office, customer, driver, bus, admin }
 
 /// ZOS colours, words and reading direction for everything inside.
 class ZosFrame extends StatelessWidget {
@@ -15,10 +16,12 @@ class ZosFrame extends StatelessWidget {
     required this.language,
     required this.child,
     this.dayNight = true,
+    this.taxiu = false,
   });
   final ZosLanguage language;
   final Widget child;
   final bool dayNight;
+  final bool taxiu;
 
   @override
   Widget build(BuildContext context) => ZosLocale(
@@ -28,7 +31,9 @@ class ZosFrame extends StatelessWidget {
       child: ValueListenableBuilder<Brightness>(
         valueListenable: zosAppearance,
         builder: (context, brightness, _) => Theme(
-          data: zosTheme(dayNight ? brightness : Brightness.light),
+          data: taxiu
+              ? taxiuTheme(dayNight ? brightness : Brightness.light)
+              : zosTheme(dayNight ? brightness : Brightness.light),
           child: child,
         ),
       ),
@@ -230,8 +235,16 @@ class ZosButton extends StatelessWidget {
     return FilledButton(
       onPressed: onPressed,
       style: FilledButton.styleFrom(
-        backgroundColor: dark ? ZosColors.black : ZosColors.yellow,
-        foregroundColor: dark ? ZosColors.white : ZosColors.black,
+        backgroundColor: context.isTaxiu
+            ? Theme.of(context).colorScheme.primary
+            : dark
+            ? ZosColors.black
+            : ZosColors.yellow,
+        foregroundColor: context.isTaxiu
+            ? Theme.of(context).colorScheme.onPrimary
+            : dark
+            ? ZosColors.white
+            : ZosColors.black,
         disabledBackgroundColor: context.zosLine,
         minimumSize: const Size(0, 56),
         padding: const EdgeInsets.symmetric(horizontal: 24),

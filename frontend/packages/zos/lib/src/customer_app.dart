@@ -18,6 +18,8 @@ import 'theme.dart';
 import 'trip_map_panel.dart';
 import 'appearance.dart';
 import 'zos_map.dart';
+import 'taxi_tools.dart';
+import 'taxiu.dart';
 
 /// Builds the Gmail button. The browser one is Google's own; tests pass another.
 typedef GoogleButtonBuilder =
@@ -38,6 +40,10 @@ class ZosCustomerApp extends StatefulWidget {
     this.onLanguageChanged,
     this.tileProvider,
     this.gps,
+    this.initialRide,
+    this.autoLocate = false,
+    this.lockRide = false,
+    this.taxiu = false,
     this.googleButton,
     this.interval = const Duration(seconds: 4),
   });
@@ -52,6 +58,10 @@ class ZosCustomerApp extends StatefulWidget {
   final Stream<ZosFix> Function()? gps;
   final GoogleButtonBuilder? googleButton;
   final Duration interval;
+
+  final CustomerRide? initialRide;
+  final bool autoLocate, lockRide;
+  final bool taxiu;
 
   @override
   State<ZosCustomerApp> createState() => _ZosCustomerAppState();
@@ -80,6 +90,11 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialRide != null) {
+      ride = widget.initialRide!;
+      choosingRide = false;
+      rideOpened = true;
+    }
     widget.client.onSignedOut = () {
       if (mounted) setState(() => stage = _Stage.signIn);
     };
@@ -149,6 +164,7 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
   @override
   Widget build(BuildContext context) => ZosFrame(
     dayNight: true,
+    taxiu: widget.taxiu,
     language: language,
     // Below the frame, so the words follow the chosen language.
     child: Builder(
@@ -166,7 +182,7 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
                       excluding: choosingRide,
                       child: Column(
                         children: [
-                          if (stage != _Stage.home)
+                          if (stage != _Stage.home && !widget.lockRide)
                             Align(
                               alignment: AlignmentDirectional.centerStart,
                               child: TextButton.icon(
@@ -245,8 +261,10 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
       onSignOut: signOut,
     ),
     _Stage.home => _CustomerHome(
+      autoLocate: widget.autoLocate,
+      taxiu: widget.taxiu,
       ride: ride,
-      onRideOptions: showRideChoice,
+      onRideOptions: widget.lockRide ? null : showRideChoice,
       client: widget.client,
       me: me ?? const {},
       language: language,
@@ -716,6 +734,8 @@ class _PhoneFormState extends State<_PhoneForm> {
 class _CustomerHome extends StatefulWidget {
   const _CustomerHome({
     required this.ride,
+    this.autoLocate = false,
+    this.taxiu = false,
     required this.onRideOptions,
     required this.client,
     required this.me,
@@ -728,7 +748,9 @@ class _CustomerHome extends StatefulWidget {
   });
 
   final CustomerRide ride;
-  final VoidCallback onRideOptions;
+  final bool autoLocate;
+  final bool taxiu;
+  final VoidCallback? onRideOptions;
   final ZosClient client;
   final Map<String, dynamic> me;
   final ZosLanguage language;
@@ -752,6 +774,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
   Map<String, dynamic>? price;
   List<Map<String, dynamic>> routeOptions = [];
   String routePreference = 'fastest';
+  String vehicleCategory = 'standard', paymentMethod = 'cash';
+  DateTime? scheduledAt;
   bool findingRoute = false;
   String? routeProblem;
   Timer? quoteTimer;
@@ -765,6 +789,9 @@ class _CustomerHomeState extends State<_CustomerHome> {
   bool locating = false;
   String? problem;
   Timer? timer;
+  List<TaxiuPlace> recentPlaces = [];
+  bool choosingVehicle = false;
+  int expandTrip = 0, collapseTrip = 0;
 
   /// Taxi (order a car) or bus lines on the map.
   bool get buses => widget.ride == CustomerRide.bus;
@@ -773,7 +800,18 @@ class _CustomerHomeState extends State<_CustomerHome> {
   @override
   void initState() {
     super.initState();
-    unawaited(read());
+    if (widget.taxiu) unawaited(readRecentPlaces());
+    unawaited(
+      read().then((_) {
+        if (mounted &&
+            widget.autoLocate &&
+            !buses &&
+            order == null &&
+            from == null) {
+          useMyLocation();
+        }
+      }),
+    );
     timer = Timer.periodic(widget.interval, (_) => unawaited(read()));
   }
 
@@ -828,22 +866,88 @@ class _CustomerHomeState extends State<_CustomerHome> {
     }
   }
 
+  Future<void> readRecentPlaces() async {
+    try {
+      final data = await widget.client.call('/zos/customer/history');
+      if (mounted && data is Map) {
+        setState(() => recentPlaces = TaxiuPlace.fromHistory(data['orders']));
+      }
+    } catch (_) {
+      // History is optional. GPS and map selection stay available offline.
+    }
+  }
+
+  Future<void> choosePlace(bool pickup) async {
+    if (busy || order != null) return;
+    final choice = await showModalBottomSheet<TaxiuPlaceChoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ZosLocale(
+        language: widget.language,
+        child: Directionality(
+          textDirection: widget.language.direction,
+          child: TaxiuPlacePicker(pickup: pickup, recent: recentPlaces),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    setState(() {
+      pickingFrom = pickup;
+      choosingVehicle = false;
+      problem = null;
+    });
+    if (choice.locate) {
+      useMyLocation();
+    } else if (choice.place case final place?) {
+      setState(() {
+        if (pickup) {
+          from = place.point;
+          fromName.text = place.name;
+          pickingFrom = false;
+        } else {
+          to = place.point;
+          toName.text = place.name;
+        }
+        expandTrip++;
+      });
+      scheduleQuote(immediate: true);
+      try {
+        map.move(place.point, 15);
+      } catch (_) {}
+    } else {
+      setState(() {
+        if (pickup) {
+          from = null;
+          fromName.clear();
+        } else {
+          to = null;
+          toName.clear();
+        }
+        collapseTrip++;
+      });
+      scheduleQuote();
+    }
+  }
+
   void tap(LatLng point) {
     if (order != null || busy) return;
     setState(() {
       problem = null;
       if (pickingFrom) {
         from = point;
-        if (fromName.text.trim().isEmpty) {
+        if (widget.taxiu || fromName.text.trim().isEmpty) {
           fromName.text = context.zos('pickupPoint');
         }
         pickingFrom = false;
       } else {
         to = point;
-        if (toName.text.trim().isEmpty) {
+        if (widget.taxiu || toName.text.trim().isEmpty) {
           toName.text = context.zos('destinationPoint');
         }
       }
+      if (widget.taxiu && from != null && to != null) expandTrip++;
     });
     scheduleQuote();
   }
@@ -863,8 +967,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
           locating = false;
           pickingFrom = true;
         });
-        fromName.text = context.zos('myLocation');
         tap(LatLng(fix.lat, fix.lng));
+        fromName.text = context.zos('myLocation');
         map.move(LatLng(fix.lat, fix.lng), 15);
       },
       onError: (Object e) {
@@ -936,6 +1040,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
           'pickup': {'lat': a.latitude, 'lng': a.longitude},
           'destination': {'lat': b.latitude, 'lng': b.longitude},
           'route_preference': routePreference,
+          'mini_app': true,
+          'category': vehicleCategory,
         },
       );
       if (!mounted || revision != quoteRevision || order != null) return;
@@ -998,7 +1104,11 @@ class _CustomerHomeState extends State<_CustomerHome> {
       '/zos/customer/orders',
       method: 'POST',
       body: {
+        'scheduled_at': scheduledAt?.toUtc().toIso8601String(),
+        'payment': paymentMethod,
         'route_preference': routePreference,
+        'mini_app': true,
+        'category': vehicleCategory,
         'pickup': {
           'name': place(fromName, 'pickupPoint'),
           'lat': a.latitude,
@@ -1024,6 +1134,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
       routeOptions = [];
       routeProblem = null;
       pickingFrom = true;
+      choosingVehicle = false;
+      expandTrip++;
       fromName.clear();
       toName.clear();
     });
@@ -1083,19 +1195,38 @@ class _CustomerHomeState extends State<_CustomerHome> {
     final current = order;
     final markers = <Marker>[
       if (current != null) ...[
-        zosPin(current.pickup, 'A', pickup: true, label: current.pickupName),
+        zosPin(
+          current.pickup,
+          'A',
+          pickup: true,
+          monochrome: widget.taxiu,
+          label: current.pickupName,
+        ),
         if (current.destination != null)
           zosPin(
             current.destination!,
             'B',
             pickup: false,
+            monochrome: widget.taxiu,
             label: current.destinationName,
           ),
       ] else ...[
         if (from != null)
-          zosPin(from!, 'A', pickup: true, label: context.zos('from')),
+          zosPin(
+            from!,
+            'A',
+            pickup: true,
+            monochrome: widget.taxiu,
+            label: context.zos('from'),
+          ),
         if (to != null)
-          zosPin(to!, 'B', pickup: false, label: context.zos('toPlace')),
+          zosPin(
+            to!,
+            'B',
+            pickup: false,
+            monochrome: widget.taxiu,
+            label: context.zos('toPlace'),
+          ),
       ],
     ];
     final route = current != null ? current.roadRoute : selectedRoute;
@@ -1105,18 +1236,24 @@ class _CustomerHomeState extends State<_CustomerHome> {
         : null;
     return Column(
       children: [
-        _TopBar(
-          name: '${widget.me['name'] ?? ''}',
-          language: widget.language,
-          onLanguage: widget.onLanguage,
-          onSignOut: widget.onSignOut,
-          trailing: IconButton(
-            key: const ValueKey('zos-customer-ride-options'),
-            tooltip: context.zos('rideOptions'),
-            onPressed: widget.onRideOptions,
-            icon: const Icon(Icons.apps_rounded, color: ZosColors.white),
+        if (!widget.taxiu)
+          _TopBar(
+            name: '${widget.me['name'] ?? ''}',
+            language: widget.language,
+            onLanguage: widget.onLanguage,
+            onSignOut: widget.onSignOut,
+            trailing: widget.onRideOptions == null
+                ? null
+                : IconButton(
+                    key: const ValueKey('zos-customer-ride-options'),
+                    tooltip: context.zos('rideOptions'),
+                    onPressed: widget.onRideOptions,
+                    icon: const Icon(
+                      Icons.apps_rounded,
+                      color: ZosColors.white,
+                    ),
+                  ),
           ),
-        ),
         if (buses)
           Expanded(
             child: ZosCustomerBusLines(
@@ -1127,6 +1264,19 @@ class _CustomerHomeState extends State<_CustomerHome> {
         if (!buses)
           Expanded(
             child: ZosTripMapPanel(
+              desktopPanel: widget.taxiu,
+              initialExtent: widget.taxiu ? .43 : .28,
+              expandRequest: expandTrip,
+              collapseRequest: collapseTrip,
+              title: widget.taxiu
+                  ? context.zos(
+                      current != null || rating != null
+                          ? 'tripDetails'
+                          : choosingVehicle
+                          ? 'taxiuChooseRide'
+                          : 'taxiuWhereTo',
+                    )
+                  : null,
               map: CustomerVehicleMap(
                 client: widget.client,
                 controller: map,
@@ -1150,11 +1300,289 @@ class _CustomerHomeState extends State<_CustomerHome> {
                   else if (current != null)
                     tripCard(current)
                   else
-                    chooseCard(),
+                    widget.taxiu ? taxiuCard() : chooseCard(),
                 ],
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  Future<void> taxiuSchedule() async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: scheduledAt ?? now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 30)),
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: scheduledAt == null
+          ? TimeOfDay.now()
+          : TimeOfDay.fromDateTime(scheduledAt!),
+    );
+    if (time == null || !mounted) return;
+    final selected = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
+    );
+    if (!selected.isAfter(DateTime.now())) {
+      setState(() => problem = context.zos('taxiuFutureTime'));
+      return;
+    }
+    setState(() {
+      scheduledAt = selected;
+      problem = null;
+    });
+  }
+
+  Widget taxiuCard() {
+    final ready = from != null && to != null && price != null && !findingRoute;
+    final fare = price == null
+        ? null
+        : '${money((price!['price'] as num).round())} ${price!['currency']}';
+    return Column(
+      key: ValueKey(
+        choosingVehicle ? 'taxiu-ride-options' : 'taxiu-route-entry',
+      ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!choosingVehicle) ...[
+          TaxiuLocationButton(
+            key: const ValueKey('taxiu-pickup'),
+            pickup: true,
+            value: from == null ? null : fromName.text,
+            selected: pickingFrom,
+            onPressed: busy ? null : () => choosePlace(true),
+          ),
+          const SizedBox(height: 8),
+          TaxiuLocationButton(
+            key: const ValueKey('taxiu-destination'),
+            pickup: false,
+            value: to == null ? null : toName.text,
+            selected: !pickingFrom,
+            onPressed: busy ? null : () => choosePlace(false),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            context.zos(pickingFrom ? 'tapPickup' : 'tapDestination'),
+            key: const ValueKey('zos-customer-step'),
+            style: TextStyle(fontSize: 12, color: context.zosMuted),
+          ),
+          if (from == null)
+            TextButton.icon(
+              key: const ValueKey('zos-my-location'),
+              onPressed: locating || busy ? null : useMyLocation,
+              icon: const Icon(Icons.my_location, size: 19),
+              label: Text(context.zos(locating ? 'locating' : 'useMyLocation')),
+            ),
+        ] else ...[
+          Material(
+            color: context.zosGround,
+            borderRadius: BorderRadius.circular(12),
+            child: ListTile(
+              key: const ValueKey('taxiu-edit-route'),
+              leading: const Icon(Icons.route_outlined),
+              title: Text(
+                fromName.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: Text(
+                toName.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: context.zosInk,
+                ),
+              ),
+              trailing: const Icon(Icons.edit_outlined, size: 20),
+              onTap: busy
+                  ? null
+                  : () => setState(() => choosingVehicle = false),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final category in ['standard', 'comfort', 'van'])
+            TaxiuVehicleChoice(
+              key: ValueKey('taxiu-vehicle-$category'),
+              category: category,
+              selected: vehicleCategory == category,
+              fare: vehicleCategory == category ? fare : null,
+              onPressed: busy
+                  ? null
+                  : () {
+                      if (vehicleCategory == category) return;
+                      setState(() => vehicleCategory = category);
+                      scheduleQuote(immediate: true);
+                    },
+            ),
+        ],
+        if (findingRoute) ...[
+          const SizedBox(height: 12),
+          const LinearProgressIndicator(minHeight: 2),
+          const SizedBox(height: 8),
+          Text(
+            context.zos('findingRoadRoute'),
+            key: const ValueKey('zos-customer-route-loading'),
+            style: TextStyle(color: context.zosMuted),
+          ),
+        ],
+        if (routeProblem != null) ...[
+          const SizedBox(height: 12),
+          ZosNotice(routeProblem!, error: true),
+          TextButton(
+            key: const ValueKey('zos-customer-route-retry'),
+            onPressed: busy ? null : () => scheduleQuote(immediate: true),
+            child: Text(context.zos('tryAgain')),
+          ),
+        ],
+        if (ready) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final option in routeOptions)
+                if (ZosRoadRoute.fromJson(option['route']) case final route?)
+                  ChoiceChip(
+                    key: ValueKey('zos-trip-route-${route.preference}'),
+                    label: Text(
+                      context.zos(
+                        route.preference == 'shortest'
+                            ? 'tripShortest'
+                            : 'tripFastest',
+                      ),
+                    ),
+                    selected: routePreference == route.preference,
+                    onSelected: busy
+                        ? null
+                        : (_) {
+                            setState(() {
+                              price = option;
+                              routePreference = route.preference;
+                            });
+                            fitRoute(route);
+                          },
+                  ),
+            ],
+          ),
+          if (selectedRoute case final route?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${(price!['km'] as num).toStringAsFixed(1)} ${context.zos('km')} · ${context.zos('tripMinutes').replaceAll('{minutes}', '${route.minutes}')}',
+                key: const ValueKey('zos-customer-route-time'),
+                style: TextStyle(color: context.zosMuted),
+              ),
+            ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey('taxiu-schedule'),
+              onPressed: busy ? null : taxiuSchedule,
+              icon: const Icon(Icons.schedule, size: 18),
+              label: Text(
+                scheduledAt == null
+                    ? context.zos('scheduleRide')
+                    : '${MaterialLocalizations.of(context).formatShortDate(scheduledAt!)} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(scheduledAt!))}',
+              ),
+            ),
+            if (scheduledAt != null)
+              IconButton(
+                tooltip: context.zos('instantRide'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => scheduledAt = null),
+                icon: const Icon(Icons.close),
+              ),
+          ],
+        ),
+        if (choosingVehicle) ...[
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: [
+              ButtonSegment(
+                value: 'cash',
+                icon: const Icon(Icons.payments_outlined, size: 18),
+                label: Text(context.zos('cash')),
+              ),
+              ButtonSegment(
+                value: 'wallet',
+                icon: const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 18,
+                ),
+                label: Text(context.zos('walletPayment')),
+              ),
+            ],
+            selected: {paymentMethod},
+            onSelectionChanged: busy
+                ? null
+                : (v) => setState(() => paymentMethod = v.first),
+          ),
+          const SizedBox(height: 16),
+          if (fare != null)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    context.zos('taxiuEstimatedFare'),
+                    style: TextStyle(color: context.zosMuted),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    fare,
+                    key: const ValueKey('zos-customer-price'),
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: 8),
+          Text(
+            context.zos('tripRoadPriceNote'),
+            style: TextStyle(fontSize: 12, color: context.zosMuted),
+          ),
+        ],
+        const SizedBox(height: 16),
+        ZosButton(
+          key: ValueKey(choosingVehicle ? 'zos-order-taxi' : 'taxiu-find-ride'),
+          label: context.zos(
+            busy
+                ? 'connecting'
+                : choosingVehicle
+                ? 'taxiuRequest'
+                : 'taxiuFindRide',
+          ),
+          icon: choosingVehicle ? Icons.local_taxi : Icons.arrow_forward,
+          onPressed: !ready || busy
+              ? null
+              : choosingVehicle
+              ? orderTaxi
+              : () => setState(() {
+                  choosingVehicle = true;
+                  expandTrip++;
+                }),
+        ),
       ],
     );
   }
@@ -1219,6 +1647,75 @@ class _CustomerHomeState extends State<_CustomerHome> {
           child: Text(context.zos('tryAgain')),
         ),
       ],
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final category in ['standard', 'comfort', 'van'])
+            ChoiceChip(
+              label: Text(context.zos('ride-$category')),
+              selected: vehicleCategory == category,
+              onSelected: busy
+                  ? null
+                  : (_) {
+                      setState(() => vehicleCategory = category);
+                      scheduleQuote(immediate: true);
+                    },
+            ),
+        ],
+      ),
+      Wrap(
+        spacing: 8,
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.schedule),
+            label: Text(
+              scheduledAt == null
+                  ? context.zos('scheduleRide')
+                  : '${scheduledAt!.toLocal()}',
+            ),
+            onPressed: () async {
+              final day = await showDatePicker(
+                context: context,
+                firstDate: DateTime.now(),
+                lastDate: DateTime.now().add(const Duration(days: 30)),
+              );
+              if (day == null || !mounted) return;
+              final time = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay.now(),
+              );
+              if (time != null && mounted) {
+                setState(
+                  () => scheduledAt = DateTime(
+                    day.year,
+                    day.month,
+                    day.day,
+                    time.hour,
+                    time.minute,
+                  ),
+                );
+              }
+            },
+          ),
+          if (scheduledAt != null)
+            IconButton(
+              tooltip: context.zos('instantRide'),
+              onPressed: () => setState(() => scheduledAt = null),
+              icon: const Icon(Icons.close),
+            ),
+        ],
+      ),
+      SegmentedButton<String>(
+        segments: [
+          ButtonSegment(value: 'cash', label: Text(context.zos('cash'))),
+          ButtonSegment(
+            value: 'wallet',
+            label: Text(context.zos('walletPayment')),
+          ),
+        ],
+        selected: {paymentMethod},
+        onSelectionChanged: (v) => setState(() => paymentMethod = v.first),
+      ),
       if (price != null) ...[
         Wrap(
           spacing: 8,
@@ -1355,6 +1852,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
             ),
           ),
         ],
+        if (current.miniApp.isNotEmpty)
+          TaxiTools(client: widget.client, order: current),
         if (current.status != 'picked_up') ...[
           const SizedBox(height: 14),
           ZosButton(

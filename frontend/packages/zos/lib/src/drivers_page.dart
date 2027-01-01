@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'live_feed.dart';
 import 'models.dart';
+import 'office.dart' show usernameProblem;
 import 'stars.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -569,11 +570,72 @@ class _MakeDriverForm extends StatefulWidget {
 class _MakeDriverFormState extends State<_MakeDriverForm> {
   final form = GlobalKey<FormState>();
   final fields = {
-    for (final key in ['name', 'phone', 'car', 'plate', 'password'])
+    for (final key in ['name', 'phone', 'car', 'plate', 'password', 'username'])
       key: TextEditingController(),
   };
   bool sending = false;
   bool hidden = true;
+
+  /// A taxi (car) driver, or a bus driver who signs in at the bus page.
+  bool bus = false;
+  List<ZosBusInfo>? buses;
+  String? busId;
+
+  Future<void> chooseBus(bool next) async {
+    setState(() => bus = next);
+    if (!next || buses != null) return;
+    try {
+      final data = await widget.call('/zos/bus-drivers/buses');
+      final rows = data is Map ? data['buses'] : null;
+      if (!mounted) return;
+      setState(
+        () => buses = [
+          if (rows is List)
+            for (final row in rows)
+              if (row is Map)
+                if (ZosBusInfo.fromJson(Map<String, dynamic>.from(row))
+                    case final found?)
+                  found,
+        ],
+      );
+    } catch (e) {
+      if (mounted) widget.tell('${context.zos('makeFailed')}: ${clean(e)}');
+    }
+  }
+
+  Future<void> makeBusDriver() async {
+    setState(() => sending = true);
+    final name = fields['name']!.text.trim();
+    final username = fields['username']!.text.trim().toLowerCase();
+    try {
+      await widget.call(
+        '/zos/bus-drivers',
+        method: 'POST',
+        body: {
+          'name': name,
+          'username': username,
+          'password': fields['password']!.text,
+          'bus_id': busId,
+        },
+      );
+      if (!mounted) return;
+      widget.tell(
+        context
+            .zos('staffMade')
+            .replaceAll('{name}', name)
+            .replaceAll('{username}', username),
+      );
+      for (final field in fields.values) {
+        field.clear();
+      }
+      setState(() => busId = null);
+      await widget.onMade();
+    } catch (e) {
+      if (mounted) widget.tell('${context.zos('makeFailed')}: ${clean(e)}');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -588,6 +650,7 @@ class _MakeDriverFormState extends State<_MakeDriverForm> {
 
   Future<void> make() async {
     if (!(form.currentState?.validate() ?? false)) return;
+    if (bus) return makeBusDriver();
     setState(() => sending = true);
     final name = fields['name']!.text.trim();
     final phone = phoneDigits(fields['phone']!.text);
@@ -698,20 +761,94 @@ class _MakeDriverFormState extends State<_MakeDriverForm> {
             context.zos('makeAccount'),
             style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
           ),
+          const SizedBox(height: 16),
+          SegmentedButton<bool>(
+            key: const ValueKey('zos-new-driver-kind'),
+            segments: [
+              ButtonSegment(
+                value: false,
+                icon: const Icon(Icons.local_taxi_outlined),
+                label: Text(
+                  context.zos('car'),
+                  key: const ValueKey('zos-new-driver-kind-car'),
+                ),
+              ),
+              ButtonSegment(
+                value: true,
+                icon: const Icon(Icons.directions_bus_outlined),
+                label: Text(
+                  context.zos('busWord'),
+                  key: const ValueKey('zos-new-driver-kind-bus'),
+                ),
+              ),
+            ],
+            selected: {bus},
+            showSelectedIcon: false,
+            onSelectionChanged: sending
+                ? null
+                : (chosen) => unawaited(chooseBus(chosen.first)),
+          ),
           const SizedBox(height: 20),
           field('name', 'driverName'),
-          field(
-            'phone',
-            'phoneNumber',
-            type: TextInputType.phone,
-            max: 30,
-            check: (value) =>
-                RegExp(r'^\+?\d{7,20}$').hasMatch(phoneDigits(value ?? ''))
-                ? null
-                : context.zos('badPhone'),
-          ),
-          field('car', 'car'),
-          field('plate', 'plate', max: 24),
+          if (bus) ...[
+            field(
+              'username',
+              'username',
+              max: 40,
+              check: (value) => usernameProblem(context)(value ?? ''),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: DropdownButtonFormField<String>(
+                key: ValueKey('zos-new-driver-bus-${buses?.length}'),
+                initialValue: busId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: context.zos('assignedBus'),
+                ),
+                items: [
+                  for (final one in buses ?? const <ZosBusInfo>[])
+                    DropdownMenuItem(
+                      value: one.id,
+                      child: Text(
+                        [
+                          one.number,
+                          one.plate,
+                          if (one.lineName?.isNotEmpty == true) one.lineName!,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: sending
+                    ? null
+                    : (value) => setState(() => busId = value),
+                validator: (id) =>
+                    (buses ?? const <ZosBusInfo>[]).any((one) => one.id == id)
+                    ? null
+                    : context.zos('chooseDriverBus'),
+              ),
+            ),
+            if (buses?.isEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(context.zos('addBusFirst')),
+              ),
+          ] else ...[
+            field(
+              'phone',
+              'phoneNumber',
+              type: TextInputType.phone,
+              max: 30,
+              check: (value) =>
+                  RegExp(r'^\+?\d{7,20}$').hasMatch(phoneDigits(value ?? ''))
+                  ? null
+                  : context.zos('badPhone'),
+            ),
+            field('car', 'car'),
+            field('plate', 'plate', max: 24),
+          ],
           field(
             'password',
             'firstPassword',
@@ -740,7 +877,7 @@ class _MakeDriverFormState extends State<_MakeDriverForm> {
           ),
           const SizedBox(height: 16),
           Text(
-            context.zos('makeNote'),
+            context.zos(bus ? 'makeBusDriverNote' : 'makeNote'),
             style: TextStyle(color: context.zosMuted),
           ),
         ],

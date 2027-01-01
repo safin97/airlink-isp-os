@@ -87,8 +87,10 @@ void main() {
     expect(store.read('zos.office'), 'owner-token');
     // Inside KSS: every page, the owner's Accounts page, and no way back to AirLink OS.
     for (final page in ZosPage.values) {
-      // Advertisements shows only when the KSS app gives its page.
-      if (page == ZosPage.advertisements) continue;
+      // Advertisements and Apps show only when the KSS app gives their page.
+      if (page == ZosPage.advertisements || page == ZosPage.apps) continue;
+      // Overview is only in the admin panel.
+      if (page == ZosPage.overview) continue;
       expect(find.byKey(ValueKey('zos-page-${page.name}')), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('zos-back')), findsNothing);

@@ -288,12 +288,14 @@ def test_connection_only_exposes_fresh_own_signal(client, owner, configured, mon
         assert result['clients'] == [mine]
         assert mode not in ('offline', 'ambiguous', 'shared_ip', 'stale_sessions')
         mine.update(signal_dbm=-62, api_password='PRIVATE', ssid='PRIVATE',
+            ethernet_links=[{'name': 'PRIVATE-PORT', 'speed_mbps': 100}],
             telemetry_status='available', telemetry_collected_at=(now()-timedelta(seconds=120 if mode=='old_signal' else 5)).isoformat(),
-            telemetry_stale_fields=['signal_dbm'] if mode == 'stale_signal' else [])
+            telemetry_stale_fields=['signal_dbm', 'ethernet_links'] if mode == 'stale_signal' else [])
     monkeypatch.setattr(probes, 'enrich', enrich)
     response = client.get('/api/client/connection?user_id=8&address=10.1.2.4')
     assert response.status_code == 200
     assert response.json()['signal_dbm'] == (-62 if mode == 'fresh' else None)
+    assert response.json()['ethernet_mbps'] == (100 if mode == 'fresh' else None)
     assert all(value not in response.text for value in ['PRIVATE', 'someone-else', '10.1.2.3', '10.1.2.4'])
     client.post('/api/client/logout', headers=HEADERS)
     assert client.get('/api/client/connection').status_code == 401
@@ -670,3 +672,26 @@ def test_preview_without_payment_processing_disables_bank_checkout(client, owner
         'expected_amount': '25000', 'radius_card_id': 42, 'radius_series': 'TEST',
     })
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize('links, stale, expected', [
+    ([{'name': 'eth0', 'speed_mbps': 1000}], [], 1000),
+    ([], [], None),
+    ([{'name': 'eth0', 'speed_mbps': 100}, {'name': 'eth1', 'speed_mbps': 1000}], [], None),
+    ([{'name': 'eth0', 'speed_mbps': True}], [], None),
+    ([{'name': 'eth0', 'speed_mbps': 100}], ['ethernet_links'], None),
+])
+def test_connection_ethernet_speed_is_one_fresh_link_only(client, owner, configured, monkeypatch, links, stale, expected):
+    from airlink.online_sessions import service as sessions
+    from airlink.customer_probes import service as probes
+    login(client)
+    mine = {'id': 7, 'username': 'subscriber', 'ip_address': '10.1.2.3', 'session_id': 123}
+    monkeypatch.setattr(sessions, 'snapshot', lambda *a: {'collection_status': 'available', 'clients': [mine]})
+    monkeypatch.setattr(probes, 'enrich', lambda db, actor, result: mine.update(
+        ethernet_links=links, signal_dbm=None, telemetry_status='available',
+        telemetry_collected_at=(now() - timedelta(seconds=5)).isoformat(), telemetry_stale_fields=stale))
+    body = client.get('/api/client/connection').json()
+    assert body['ethernet_mbps'] == expected
+    if expected:
+        assert body['status'] == 'available' and body['collected_at']
+    assert 'eth0' not in str(body) and 'eth1' not in str(body)

@@ -2,15 +2,86 @@ import 'package:flutter/material.dart';
 
 /// Semantic colours for phone screens, preserving the yellow taxi branding.
 extension ZosAppearanceColors on BuildContext {
+  bool get isTaxiu => Theme.of(this).extension<TaxiuStyle>() != null;
   bool get zosNight => Theme.of(this).brightness == Brightness.dark;
   Color get zosSurface => Theme.of(this).colorScheme.surface;
   Color get zosInk => Theme.of(this).colorScheme.onSurface;
   Color get zosMuted => zosNight ? const Color(0xFFB7C3CE) : ZosColors.muted;
   Color get zosLine => zosNight ? const Color(0xFF465361) : ZosColors.line;
-  Color get zosGround =>
-      zosNight ? const Color(0xFF101A26) : ZosColors.mapGround;
-  Color get zosSelected =>
-      zosNight ? const Color(0xFF393523) : const Color(0xFFFFF4D1);
+  Color get zosGround => isTaxiu
+      ? (zosNight ? const Color(0xff232323) : const Color(0xfff3f3f3))
+      : zosNight
+      ? const Color(0xFF101A26)
+      : ZosColors.mapGround;
+  Color get zosSelected => isTaxiu
+      ? zosGround
+      : zosNight
+      ? const Color(0xFF393523)
+      : const Color(0xFFFFF4D1);
+}
+
+/// Scoped to Taxiu. Other Transport and staff screens retain their own theme.
+class TaxiuStyle extends ThemeExtension<TaxiuStyle> {
+  const TaxiuStyle();
+  @override
+  TaxiuStyle copyWith() => this;
+  @override
+  TaxiuStyle lerp(covariant TaxiuStyle? other, double t) => this;
+}
+
+ThemeData taxiuTheme(Brightness brightness) {
+  final night = brightness == Brightness.dark;
+  final ink = night ? const Color(0xfff5f5f5) : const Color(0xff111111);
+  final surface = night ? const Color(0xff141414) : Colors.white;
+  final soft = night ? const Color(0xff252525) : const Color(0xfff3f3f3);
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: const Color(0xff252525),
+        brightness: brightness,
+      ).copyWith(
+        primary: ink,
+        onPrimary: surface,
+        secondary: ink,
+        onSecondary: surface,
+        surface: surface,
+        onSurface: ink,
+        surfaceContainer: soft,
+        secondaryContainer: soft,
+        onSecondaryContainer: ink,
+      );
+  return ThemeData(
+    colorScheme: scheme,
+    extensions: const [TaxiuStyle()],
+    scaffoldBackgroundColor: surface,
+    dividerColor: night ? const Color(0xff363636) : const Color(0xffe6e6e6),
+    appBarTheme: AppBarTheme(
+      backgroundColor: surface,
+      foregroundColor: ink,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 68,
+      backgroundColor: surface,
+      indicatorColor: soft,
+      surfaceTintColor: Colors.transparent,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: soft,
+      border: OutlineInputBorder(
+        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(12),
+      ),
+    ),
+  );
 }
 
 ThemeData zosTheme(Brightness brightness) {

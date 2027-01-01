@@ -53,6 +53,8 @@
 	</dict>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSCameraUsageDescription</key>
+	<string>KSS uses the camera only when you scan a KSS payment, service or booking QR code.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>KSS uses your location to show your taxi on the live map while on duty and to help choose your pickup.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

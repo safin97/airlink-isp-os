@@ -10,6 +10,7 @@ import 'payment_settings.dart';
 import 'client_plan_card.dart';
 import 'fib_payment_panel.dart';
 import 'package:url_launcher/link.dart';
+import 'kss_qr_view.dart';
 
 class Sas4Recharge extends StatefulWidget {
   final Api api;
@@ -760,20 +761,20 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
     } on FormatException {
       return fallback;
     }
-    return Center(
-      child: Container(
-        key: const ValueKey('bank-payment-qr'),
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(16),
-        color: Colors.white,
-        child: Image.memory(
-          bytes,
-          width: 240,
-          height: 240,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.none,
-          semanticLabel: tr('Scan this QR code with FIB Bank to pay'),
-          errorBuilder: (_, _, _) => fallback,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: KssQrBox(
+        child: Container(
+          key: const ValueKey('bank-payment-qr'),
+          padding: const EdgeInsets.all(16),
+          color: Colors.white,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.none,
+            semanticLabel: tr('Scan this QR code with FIB Bank to pay'),
+            errorBuilder: (_, _, _) => fallback,
+          ),
         ),
       ),
     );
@@ -839,11 +840,10 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
         qr: checkout['qr_data'] is String
             ? paymentQr(checkout['qr_data'])
             : checkout['qr_url'] is String
-            ? Center(
+            ? KssQrBox(
                 child: Image.network(
                   checkout['qr_url'],
-                  width: 240,
-                  height: 240,
+                  fit: BoxFit.contain,
                   errorBuilder: (_, _, _) =>
                       const AppText('QR image unavailable. Use Pay with FIB.'),
                 ),
@@ -929,11 +929,10 @@ class _Sas4RechargeState extends State<Sas4Recharge> with LanguageRebuild {
             ),
           if (checkout['qr_data'] is String) paymentQr(checkout['qr_data']),
           if (checkout['qr_url'] is String)
-            Center(
+            KssQrBox(
               child: Image.network(
                 checkout['qr_url'],
-                width: 240,
-                height: 240,
+                fit: BoxFit.contain,
                 webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                 errorBuilder: (_, _, _) => const AppText(
                   'QR image unavailable. Check merchant setup before retrying.',

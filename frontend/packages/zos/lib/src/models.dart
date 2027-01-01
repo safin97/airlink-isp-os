@@ -128,6 +128,7 @@ class ZosOrder {
     this.customerPhone = '',
     this.driverId,
     this.driverName = '',
+    this.driverAvatar,
     this.suggestedDriverId,
     this.createdAt,
     this.destination,
@@ -138,9 +139,11 @@ class ZosOrder {
     this.driverPlate = '',
     this.driverAt,
     this.roadRoute,
+    this.miniApp = const {},
   });
 
   final int id;
+  final Map<String, dynamic> miniApp;
 
   /// new, sent, accepted, picked_up, done or cancelled.
   final String status;
@@ -154,6 +157,7 @@ class ZosOrder {
   final String customerPhone;
   final String? driverId;
   final String driverName;
+  final String? driverAvatar;
 
   /// The nearest free car the server suggests for a new order.
   final String? suggestedDriverId;
@@ -184,6 +188,9 @@ class ZosOrder {
     final suggested = json['suggested_driver'];
     return ZosOrder(
       id: id,
+      miniApp: json['mini_app'] is Map
+          ? Map<String, dynamic>.from(json['mini_app'])
+          : const {},
       status: '${json['status'] ?? ''}',
       pickupName: '${pickup['name'] ?? ''}',
       destinationName: '${destination['name'] ?? ''}',
@@ -198,6 +205,7 @@ class ZosOrder {
       customerPhone: '${json['customer_phone'] ?? ''}',
       driverId: json['driver_id'] == null ? null : '${json['driver_id']}',
       driverName: driver is Map ? '${driver['name'] ?? ''}' : '',
+      driverAvatar: driver is Map ? driver['avatar'] as String? : null,
       suggestedDriverId: suggested is Map && suggested['id'] != null
           ? '${suggested['id']}'
           : null,
@@ -480,6 +488,7 @@ class ZosStaffAccount {
     this.status = 'active',
     this.mustChangePassword = false,
     this.busId,
+    this.kssApps = false,
   });
 
   final String id;
@@ -494,6 +503,9 @@ class ZosStaffAccount {
   /// active or stopped.
   final String status;
   final bool mustChangePassword;
+
+  /// The owner gave this account a KSS app or item to edit.
+  final bool kssApps;
 
   bool get owner => role == 'owner';
   bool get busDriver => role == 'bus_driver';
@@ -513,6 +525,7 @@ class ZosStaffAccount {
           : const {},
       status: '${json['status'] ?? 'active'}',
       mustChangePassword: json['must_change_password'] == true,
+      kssApps: json['kss_apps'] == true,
     );
   }
 }
@@ -531,6 +544,7 @@ const zosStaffPermissions = [
   'edit_buses',
   'vehicle_models',
   'edit_vehicle_models',
+  'wallet_withdrawals',
 ];
 
 /// Doing something needs seeing it too.

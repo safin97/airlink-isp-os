@@ -2,11 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'ui_words.dart';
 import 'error_words.dart';
+import 'sorani_words.dart';
 
 enum ZosLanguage {
   english('en', 'English', TextDirection.ltr),
   badini('ku', 'کوردی (بادینی)', TextDirection.rtl),
-  arabic('ar', 'العربية', TextDirection.rtl);
+  arabic('ar', 'العربية', TextDirection.rtl),
+  sorani('ckb', 'کوردی (سۆرانی)', TextDirection.rtl);
 
   const ZosLanguage(this.code, this.label, this.direction);
   final String code;
@@ -20,7 +22,176 @@ enum ZosLanguage {
 /// Every KSS text in English, Kurdish Badini and Arabic.
 /// Words shared with the KSS design use the design's own translations.
 const zosWords = <String, List<String>>{
+  "taxiuWhereTo": ["Where to?", "بۆ کیڤە؟", "إلى أين؟"],
+  "taxiuChoosePickup": [
+    "Choose pickup",
+    "جهێ وەرگرتنێ دیاری بکە",
+    "اختر موقع الانطلاق",
+  ],
+  "taxiuChooseRide": [
+    "Choose your ride",
+    "جۆرێ گەشتا خۆ هەلبژێرە",
+    "اختر رحلتك",
+  ],
+  "taxiuChooseOnMap": [
+    "Choose on map",
+    "ل سەر نەخشەیێ دیاری بکە",
+    "اختر على الخريطة",
+  ],
+  "taxiuSearchRecent": [
+    "Search recent places",
+    "ل جهێن دوماهی بگەڕێ",
+    "ابحث في الأماكن الأخيرة",
+  ],
+  "taxiuRecentPlaces": ["Recent places", "جهێن دوماهی", "الأماكن الأخيرة"],
+  "taxiuNoRecent": [
+    "Your recent trip locations will appear here. Choose a point on the map to get started.",
+    "جهێن گەشتێن تە یێن دوماهی دێ ل ڤێرێ دیار بن. بۆ دەستپێکرنێ جهەکی ل سەر نەخشەیێ هەلبژێرە.",
+    "ستظهر مواقع رحلاتك الأخيرة هنا. اختر نقطة على الخريطة للبدء.",
+  ],
+  "taxiuNoMatches": [
+    "No matching recent places. Choose on the map instead.",
+    "چ جهێن دوماهی نەهاتنە دیتن. ل سەر نەخشەیێ دیاری بکە.",
+    "لا توجد أماكن أخيرة مطابقة. اختر على الخريطة.",
+  ],
+  "taxiuFindRide": ["Find a ride", "گەشتەکێ بدۆزەڤە", "ابحث عن رحلة"],
+  "taxiuRequest": ["Request Taxiu", "داخوازا Taxiu بکە", "اطلب Taxiu"],
+  "taxiuEstimatedFare": ["Estimated fare", "کرێیا تخمینی", "الأجرة التقديرية"],
+  "taxiuFutureTime": [
+    "Choose a future pickup time.",
+    "دەمەکێ داهاتی بۆ وەرگرتنێ هەلبژێرە.",
+    "اختر وقت انطلاق في المستقبل.",
+  ],
+  "taxiu-standard": ["Everyday rides", "گەشتێن ڕۆژانە", "رحلات يومية"],
+  "taxiu-comfort": ["Extra comfort", "ڕەحەتییا زێدەتر", "راحة إضافية"],
+  "taxiu-van": ["Room for your group", "جه بۆ گرووپا تە", "مساحة لمجموعتك"],
+
+  "busError0": [
+    "Sign in with an assigned bus driver account.",
+    "ب هەژمارا شوفێرێ پاسێ یا دیاریکری بچۆ ژوور.",
+    "سجل الدخول بحساب سائق الحافلة المخصص.",
+  ],
+  "busError1": [
+    "Your assigned bus is unavailable.",
+    "پاسا تە یا دیاریکری بەردەست نینە.",
+    "حافلتك المخصصة غير متاحة.",
+  ],
+  "busError2": [
+    "Scan a KSS bus reservation QR code.",
+    "کۆدێ QR یێ ڤەگرتنا پاسا KSS بسکێنە.",
+    "امسح رمز QR لحجز حافلة KSS.",
+  ],
+  "busError3": [
+    "Ticket not found for your assigned bus.",
+    "بلیت بۆ پاسا تە نەهاتە دیتن.",
+    "لم يتم العثور على التذكرة لحافلتك المخصصة.",
+  ],
+  "busError4": [
+    "Ticket changed or already used. Scan it again.",
+    "بلیت هاتە گوهارتن یان بکارئینان. دووبارە بسکێنە.",
+    "تغيرت التذكرة أو استُخدمت بالفعل. امسحها مجدداً.",
+  ],
+  "busError5": [
+    "This ticket is outside the boarding window.",
+    "ئەڤ بلیتە ل دەرڤەی دەمێ سواربوونێ یە.",
+    "هذه التذكرة خارج وقت الصعود المسموح.",
+  ],
+  "busError6": [
+    "Confirm cash received before boarding this unpaid ticket.",
+    "وەرگرتنا نەقدی پشتڕاست بکە بەری سواربوونێ ب ڤێ بلیتا نەدراوی.",
+    "أكد استلام النقد قبل الصعود بهذه التذكرة غير المدفوعة.",
+  ],
+
+  "busTickets": ["Bus tickets", "بلیتێن پاسێ", "تذاكر الحافلة"],
+  "busTicketReviewNote": [
+    "Review the journey, passengers and payment before confirming boarding.",
+    "گەشت، گەشتیار و پارەدانێ پشکنە بەری پشتڕاستکرنا سواربوونێ.",
+    "راجع الرحلة والركاب والدفع قبل تأكيد الصعود.",
+  ],
+  "scanBusTicket": ["Scan ticket QR", "کۆدێ بلیتێ بسکێنە", "مسح رمز التذكرة"],
+  "checkBusTicket": ["Check ticket", "بلیتێ بپشکنە", "فحص التذكرة"],
+  "confirmBoarding": [
+    "Confirm boarding",
+    "سواربوونێ پشتڕاست بکە",
+    "تأكيد الصعود",
+  ],
+  "ticketQrText": [
+    "Ticket QR contents",
+    "ناڤەڕۆکا کۆدێ بلیتێ",
+    "محتوى رمز التذكرة",
+  ],
+  "ticketSeat": ["Seat", "کورسی", "المقعد"],
+  "ticketWalletPaid": [
+    "Paid with KSS Wallet",
+    "ب جزدانێ KSS هاتە دان",
+    "مدفوعة بمحفظة KSS",
+  ],
+  "ticketCashRecorded": [
+    "Cash receipt recorded",
+    "وەرگرتنا نەقدی هاتە تۆمارکرن",
+    "تم تسجيل استلام النقد",
+  ],
+  "ticketCashDue": [
+    "Cash payment due",
+    "پارەدانا نەقدی پێدڤییە",
+    "الدفع النقدي مستحق",
+  ],
+  "ticketCashConfirm": [
+    "I received the full amount in cash",
+    "من بڕێ پارەی تەمام ب نەقدی وەرگرت",
+    "استلمت المبلغ كاملاً نقداً",
+  ],
+  "ticketBoarded": [
+    "Boarding confirmed",
+    "سواربوون هاتە پشتڕاستکرن",
+    "تم تأكيد الصعود",
+  ],
+  "ticketUnavailable": [
+    "This ticket cannot be boarded now. Check its status and departure time.",
+    "ئەڤ بلیتە نوکە بۆ سواربوونێ نابیت. ڕەوش و دەمێ ڕێکەفتنێ بپشکنە.",
+    "لا يمكن استخدام هذه التذكرة للصعود الآن. تحقق من حالتها ووقت المغادرة.",
+  ],
+  "assignedDepartures": [
+    "Your bus departures",
+    "ڕێکەفتنێن پاسا تە",
+    "مغادرات حافلتك",
+  ],
+  "noAssignedDepartures": [
+    "No departures assigned for the next seven days.",
+    "بۆ حەفت ڕۆژێن بهێن چ گەشت نەهاتینە دیاریکرن.",
+    "لا توجد مغادرات مخصصة للأيام السبعة القادمة.",
+  ],
+  "enterTicketManually": [
+    "Enter ticket manually",
+    "بلیتێ ب دەستی بنڤیسە",
+    "إدخال التذكرة يدوياً",
+  ],
+
+  'driverPhoto': ['Driver photo', 'وێنێ شوفێری', 'صورة السائق'],
+  "ride-standard": ["Standard", "ئاسایی", "عادي"],
+  "ride-comfort": ["Comfort", "ڕەحەت", "مريح"],
+  "ride-van": ["Van", "ڤان", "فان"],
+  "scheduleRide": ["Schedule ride", "دەمێ گەشتێ دیاری بکە", "جدولة الرحلة"],
+  "scheduledRide": ["Scheduled ride", "گەشتا دیاریکری", "رحلة مجدولة"],
+  "instantRide": ["Ride now", "نوکە گەشت بکە", "رحلة الآن"],
+  "cash": ["Cash", "نەقد", "نقداً"],
+  "walletPayment": ["KSS Wallet", "جزدانێ KSS", "محفظة KSS"],
+  "tripChat": ["Trip chat", "گفتوگۆیا گەشتێ", "محادثة الرحلة"],
+  "shareTrip": ["Share trip", "گەشتێ پشکدار بکە", "مشاركة الرحلة"],
+  "tripLinkCopied": [
+    "Trip link copied. Expires in 4 hours.",
+    "لینکێ گەشتێ هاتە کۆپیکرن. پشتی ٤ دەمژمێران ب دوماهی دێت.",
+    "تم نسخ رابط الرحلة. ينتهي بعد 4 ساعات.",
+  ],
+  "arrivalEstimate": [
+    "Estimated arrival",
+    "دەمێ گەهشتنێ یێ تخمینی",
+    "الوصول المتوقع",
+  ],
+  "minutes": ["min", "خولەک", "دقيقة"],
+
   // key: [English, Badini, Arabic]
+  'apps': ['Sections & Apps', 'بەش و ئەپ', 'الأقسام والتطبيقات'],
   'advertisements': [
     'Advertisement & Offers',
     'ڕیکلام و پێشکێش',
@@ -36,6 +207,11 @@ const zosWords = <String, List<String>>{
     'View vehicle models',
     'دیتنا مودێلێن ترۆمبێلان',
     'عرض موديلات المركبات',
+  ],
+  'permission_wallet_withdrawals': [
+    'Process cash withdrawals',
+    'ئەنجامدانا ڤەکێشانا پارەی',
+    'تنفيذ السحب النقدي',
   ],
   'permission_edit_vehicle_models': [
     'Manage vehicle models & assets',
@@ -430,6 +606,43 @@ const zosWords = <String, List<String>>{
   'yourName': ['Your name', 'ناڤێ تە', 'اسمك'],
   'fullName': ['Full name', 'ناڤێ تەمام', 'الاسم الكامل'],
   'officeTitle': ['KSS office', 'نڤیسینگەها KSS', 'مكتب KSS'],
+  'adminTitle': ['KSS admin panel', 'پانێلا ئەدمینێ KSS', 'لوحة إدارة KSS'],
+  'adminSubtitle': [
+    'For the KSS owner only. Control accounts, access, drivers, prices, buses, apps and offers.',
+    'تنێ بۆ خودانێ KSS. کۆنترۆلا ئەکاونت، دەستهەلاتێ، شوفێران، بهایان، پاسان، ئەپان و ئۆفەران بکە.',
+    'لمالك KSS فقط. تحكّم بالحسابات والصلاحيات والسائقين والأسعار والحافلات والتطبيقات والعروض.',
+  ],
+  'overview': ['Overview', 'گشتی', 'نظرة عامة'],
+  'adminOverviewNote': [
+    'Everything you control in KSS. Press a card to open it.',
+    'هەر تشتێ تو ل KSS کۆنترۆل دکەی. ل سەر کارتەکێ بدە دا ڤەبیت.',
+    'كل ما تتحكم به في KSS. اضغط على بطاقة لفتحها.',
+  ],
+  'adminManagers': ['Managers', 'ڕێڤەبەر', 'المدراء'],
+  'adminViewers': ['View only', 'تنێ دیتن', 'عرض فقط'],
+  'adminBusDrivers': ['Bus drivers', 'شوفێرێن پاسان', 'سائقو الحافلات'],
+  'adminTaxiDrivers': ['Taxi drivers', 'شوفێرێن تاکسیان', 'سائقو التاكسي'],
+  'adminWaiting': ['{count} waiting', '{count} چاڤەڕێ', '{count} بانتظار'],
+  'adminOpenOrders': ['Open orders', 'داخوازیێن ڤەکری', 'الطلبات المفتوحة'],
+  'adminPrices': ['Taxi prices', 'بهایێن تاکسی', 'أسعار التاكسي'],
+  'adminPriceLine': [
+    'Start {start} · per km {km} · minimum {min}',
+    'دەستپێک {start} · هەر کم {km} · کێمترین {min}',
+    'البداية {start} · لكل كم {km} · الحد الأدنى {min}',
+  ],
+  'adminBusLines': ['Bus lines', 'هێلێن پاسان', 'خطوط الحافلات'],
+  'adminApps': ['Apps & items', 'ئەپ و کاڵا', 'التطبيقات والمنتجات'],
+  'adminOffers': [
+    'AirLink offers & ads',
+    'ئۆفەر و ڕێکلامێن AirLink',
+    'عروض وإعلانات AirLink',
+  ],
+  'adminOpen': ['Open', 'ڤەکە', 'فتح'],
+  'adminSettings': [
+    'Gmail sign-in and email settings are in Accounts.',
+    'ڕێکخستنێن چوونا ژوور ب Gmail و ئیمەیلێ د «ئەکاونت» دا نە.',
+    'إعدادات الدخول بـ Gmail والبريد موجودة في «الحسابات».',
+  ],
   'officeSubtitle': [
     'Sign in with your KSS account. AirLink OS accounts do not work here.',
     'ب ئەکاونتێ خۆ یێ KSS بچۆ ژوور. ئەکاونتێن AirLink OS ل ڤێرێ کار ناکەن.',
@@ -512,6 +725,7 @@ const zosWords = <String, List<String>>{
     'ل /KSS دچیتە ژوور و جهێ پاسێ خۆ پارڤە دکەت',
     'يدخل من /KSS ويشارك موقع الحافلة المخصصة له',
   ],
+  'busWord': ['Bus', 'پاس', 'حافلة'],
   'assignedBus': ['Assigned bus', 'پاسێ دیارکری', 'الحافلة المخصصة'],
   'chooseDriverBus': [
     'Choose a bus for this driver',
@@ -895,6 +1109,12 @@ const zosWords = <String, List<String>>{
     'فعّل لتصلك الطلبات وتشارك موقعك.',
   ],
   'gps_off': ['Location is off', 'جه ڤەمرییە', 'الموقع متوقف'],
+  'shareMyLocation': ['Share my location', 'جهێ من پارڤە بکە', 'شارك موقعي'],
+  'gpsOffNote': [
+    'Location is off. Your car is hidden from the map and gets no orders.',
+    'جه ڤەمرییە. ترۆمبێلا تە ل سەر نەخشەی ناهێتە دیتن و چ داخواز بۆ ناهێن.',
+    'الموقع متوقف. سيارتك مخفية من الخريطة ولا تصلها طلبات.',
+  ],
   'gps_waiting': [
     'Waiting for your location…',
     'چاڤەڕێی جهێ تە یە…',
@@ -1327,7 +1547,9 @@ const zosWords = <String, List<String>>{
 };
 
 String zosText(ZosLanguage language, String key) =>
-    (zosWords[key] ?? const ['?', '?', '?'])[language.index];
+    language == ZosLanguage.sorani
+    ? zosSoraniWords[key] ?? (zosWords[key] ?? const ['?', '?', '?'])[1]
+    : (zosWords[key] ?? const ['?', '?', '?'])[language.index];
 
 /// Copy indexed by its English wording. Catalog values remain unchanged.
 final _englishWords = <String, List<String>>{
@@ -1372,6 +1594,13 @@ class _CopyPattern {
 String zosUiText(ZosLanguage language, String text) {
   String translated(String key) => language == ZosLanguage.english
       ? key
+      : language == ZosLanguage.sorani
+      ? (zosWords.entries
+                .where((entry) => entry.value.first == key)
+                .map((entry) => zosSoraniWords[entry.key])
+                .whereType<String>()
+                .firstOrNull ??
+            _englishWords[key]![0])
       : _englishWords[key]![language.index - 1];
   final key = _englishWords.containsKey(text) ? text : _copyKeys[text];
   if (key != null) return translated(key);

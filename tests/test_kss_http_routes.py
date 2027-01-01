@@ -40,9 +40,9 @@ def test_update_adds_kss_pages_to_the_airlink_only_http_site_once(tmp_path, monk
     assert routes.run(nginx) == f'added to {adapter}'
     text = adapter.read_text()
     assert text.count(routes.MARKER) == 1
-    for path in ('/KSS', '/KSS/office', '/kss/customer', '/KSS/customer/airlink-company', '/KSS/driver', '/KSS/bus', '/ZOS', '/zos/driver'):
+    for path in ('/KSS', '/KSS/manage', '/KSS/office', '/kss/customer', '/KSS/customer/airlink-company', '/KSS/driver', '/KSS/bus', '/ZOS', '/zos/driver'):
         assert f'    location = {path} {{ try_files /index.html =404; }}\n' in text
-    assert text.count('location = ') == len(routes.PREFIXES) * len(routes.PARTS) + ADAPTER.count('location = ')
+    assert text.count('location = ') == len(routes.PREFIXES) * len(routes.PARTS) + len(routes.EXTRA) + ADAPTER.count('location = ')
     # Nothing else changes, and the other sites stay as they were.
     assert text.replace(routes.kss_lines('    '), '') == ADAPTER
     assert client.read_text() == CLIENT_ROUTES and stock.read_text() == STOCK
@@ -74,3 +74,18 @@ def test_update_package_runs_it_without_failing_the_install():
     line = '/opt/airlink/venv/bin/python /opt/airlink/deployment/kss_http_routes.py || true'
     assert line in script
     assert script.index('dashboard_https.py') < script.index(line) < script.index('  nginx -t')
+
+
+def test_a_site_changed_by_an_older_update_gets_the_new_pages(tmp_path, monkeypatch):
+    adapter, client, stock = setup(tmp_path, monkeypatch)
+    # As 0.1.61 left it: the KSS pages without the admin panel.
+    old = routes.add_routes(ADAPTER)
+    old = '\n'.join(line for line in old.splitlines() if 'admin' not in line and 'manage' not in line) + '\n'
+    adapter.write_text(old)
+    nginx = fake_nginx(tmp_path, [stock, adapter, client])
+    assert routes.run(nginx) == f'added to {adapter}'
+    text = adapter.read_text()
+    for path in ('/KSS/manage', '/kss/manage', '/ZOS/manage', '/admin', '/KSS/admin', '/kss/admin', '/ZOS/admin'):
+        assert text.count(f'location = {path} {{ try_files /index.html =404; }}') == 1, path
+    assert text.count(routes.MARKER) == 1
+    assert routes.run(nginx) == 'unchanged'

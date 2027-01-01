@@ -94,6 +94,7 @@ Marker zosPin(
   String letter, {
   required bool pickup,
   String? label,
+  bool monochrome = false,
 }) => Marker(
   point: point,
   width: 48,
@@ -109,7 +110,11 @@ Marker zosPin(
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: pickup ? ZosColors.black : ZosColors.yellow,
+            color: pickup
+                ? ZosColors.black
+                : monochrome
+                ? ZosColors.white
+                : ZosColors.yellow,
             shape: BoxShape.circle,
             border: Border.all(
               color: pickup ? ZosColors.white : ZosColors.black,
@@ -122,7 +127,9 @@ Marker zosPin(
           child: Text(
             letter,
             style: TextStyle(
-              color: pickup ? ZosColors.yellow : ZosColors.black,
+              color: pickup
+                  ? (monochrome ? ZosColors.white : ZosColors.yellow)
+                  : ZosColors.black,
               fontWeight: FontWeight.w900,
               fontSize: 18,
             ),

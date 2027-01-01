@@ -38,6 +38,8 @@ class _SecureZosStore implements ZosStore {
     final values = <String, String>{};
     for (final key in [
       ZosAppearance.storageKey,
+      'kss.catalog.cache',
+      'kss.shell.cache',
       for (final part in ZosPart.values) 'zos.${part.name}',
     ]) {
       final token = await secure.read(key: key);

@@ -4,10 +4,12 @@ import 'browser.dart';
 import 'strings.dart';
 
 /// One saved appearance for the ZOS project, independent of AirLink OS.
-class ZosAppearance extends ValueNotifier<Brightness> {
+class ZosAppearance extends ValueNotifier<Brightness>
+    with WidgetsBindingObserver {
   ZosAppearance({ZosStore? store})
     : _store = store ?? browserStore,
       super(Brightness.light) {
+    WidgetsFlutterBinding.ensureInitialized().addObserver(this);
     restore();
   }
 
@@ -19,15 +21,43 @@ class ZosAppearance extends ValueNotifier<Brightness> {
     restore();
   }
 
+  String mode = 'system';
   void restore() {
-    value = _store.read(storageKey) == 'night'
+    final saved = _store.read(storageKey);
+    mode = const ['day', 'night', 'system'].contains(saved) ? saved! : 'system';
+    _apply();
+  }
+
+  void _apply() {
+    value = mode == 'night'
         ? Brightness.dark
-        : Brightness.light;
+        : mode == 'day'
+        ? Brightness.light
+        : WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  }
+
+  void setMode(String next) {
+    if (!const ['day', 'night', 'system'].contains(next)) return;
+    mode = next;
+    _store.write(storageKey, mode);
+    final previous = value;
+    _apply();
+    if (previous == value) notifyListeners();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (mode == 'system') _apply();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   void toggle() {
-    value = value == Brightness.dark ? Brightness.light : Brightness.dark;
-    _store.write(storageKey, value == Brightness.dark ? 'night' : 'day');
+    setMode(value == Brightness.dark ? 'day' : 'night');
   }
 }
 

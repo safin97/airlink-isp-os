@@ -1,5 +1,6 @@
 import 'package:airlink_isp_os/zos_entry.dart';
 import 'package:airlink_isp_os/app_workspace.dart';
+import 'package:airlink_isp_os/kss_apps.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:zos/zos.dart';
@@ -37,27 +38,64 @@ void main() {
   test('KSS root is the launcher and office links open the KSS app', () {
     for (final path in ['/KSS', '/zos/']) {
       final app =
-          zosAppFor(Uri.parse('https://airlink.example$path'))! as AppWorkspace;
+          zosAppFor(Uri.parse('https://airlink.example$path'))! as KssWorkspace;
       expect(app.initialAppId, isNull);
       expect(app.appBuilders.keys, ['airlink-company', 'zos']);
     }
     for (final path in ['/KSS/office', '/zos/Office/']) {
       final uri = Uri.parse('https://airlink.example$path');
       expect(zosPartFor(uri), ZosPart.office);
-      expect((zosAppFor(uri)! as AppWorkspace).initialAppId, 'zos');
+      expect((zosAppFor(uri)! as KssWorkspace).initialAppId, 'zos');
     }
   });
+
+  testWidgets(
+    'management is a KSS route, separate from the Transport builder',
+    (tester) async {
+      for (final path in ['/KSS/manage', '/zos/Manage/']) {
+        final workspace =
+            zosAppFor(Uri.parse('https://airlink.example$path'))!
+                as KssWorkspace;
+        expect(workspace.initialManagement, isTrue);
+        expect(workspace.initialAppId, isNull);
+        expect(workspace.homePath, '/KSS');
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                final management =
+                    workspace.managementBuilder!(context) as ZosWebApp;
+                final transport =
+                    workspace.appBuilders['zos']!(context) as ZosWebApp;
+                expect(management.management, isTrue);
+                expect(management.part, ZosPart.office);
+                expect(transport.management, isFalse);
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+      }
+      final root =
+          zosAppFor(Uri.parse('https://airlink.example/KSS'))! as KssWorkspace;
+      expect(root.managementBuilder, isNotNull);
+      expect(root.initialManagement, isFalse);
+      expect(zosCustomerWorkspace().managementBuilder, isNull);
+    },
+  );
 
   test('Customer launcher and direct KSS link use customer-only paths', () {
     for (final path in ['/KSS/customer', '/zos/Customer/']) {
       final app =
-          zosAppFor(Uri.parse('https://airlink.example$path'))! as AppWorkspace;
+          zosAppFor(Uri.parse('https://airlink.example$path'))! as KssWorkspace;
       expect(app.initialAppId, isNull);
       expect(app.homePath, '/KSS/customer');
-      expect(app.title, 'KSS');
-      expect(app.apps.map((app) => app.id), workspaceApps.map((app) => app.id));
       expect(
-        app.apps.every((app) => app.path.startsWith('/KSS/customer/')),
+        app.defaults.map((app) => app.id),
+        workspaceApps.map((app) => app.id),
+      );
+      expect(
+        app.defaults.every((app) => app.path.startsWith('/KSS/customer/')),
         isTrue,
       );
       expect(app.appBuilders.keys, ['airlink-company', 'zos']);
@@ -65,7 +103,7 @@ void main() {
     for (final path in ['/KSS/customer/zos', '/zos/customer/ZOS/']) {
       final uri = Uri.parse('https://airlink.example$path');
       expect(zosPartFor(uri), ZosPart.customer);
-      expect((zosAppFor(uri)! as AppWorkspace).initialAppId, 'zos');
+      expect((zosAppFor(uri)! as KssWorkspace).initialAppId, 'zos');
     }
   });
 
@@ -97,10 +135,57 @@ void main() {
       '/zos/customer/AirLink-Company/',
     ]) {
       final app =
-          zosAppFor(Uri.parse('https://airlink.example$path'))! as AppWorkspace;
+          zosAppFor(Uri.parse('https://airlink.example$path'))! as KssWorkspace;
       expect(app.initialAppId, 'airlink-company');
       expect(app.appBuilders.containsKey('airlink-company'), isTrue);
     }
+  });
+
+  test('?section= restores a section in the correct launcher', () {
+    for (final home in ['/KSS', '/KSS/customer']) {
+      final app =
+          zosAppFor(
+                Uri.parse(
+                  'https://airlink.example$home?section=section-restaurant',
+                ),
+              )!
+              as KssWorkspace;
+      expect(app.initialSectionId, 'section-restaurant');
+      expect(app.homePath, home);
+      expect(app.initialAppId, isNull);
+    }
+  });
+
+  test('?app= opens an app the owner made', () {
+    for (final path in [
+      '/KSS?app=app-1a2b3c4d',
+      '/KSS/customer?app=app-1a2b3c4d',
+    ]) {
+      final app =
+          zosAppFor(Uri.parse('https://airlink.example$path'))! as KssWorkspace;
+      expect(app.initialAppId, 'app-1a2b3c4d');
+    }
+  });
+
+  test('/admin and /KSS/admin open the owner admin panel', () {
+    for (final path in [
+      '/admin',
+      '/admin/',
+      '/KSS/admin',
+      '/kss/Admin',
+      '/zos/admin',
+    ]) {
+      final uri = Uri.parse('https://airlink.example$path');
+      expect(zosPartFor(uri), ZosPart.admin, reason: path);
+      final app = zosAppFor(uri)! as ZosWebApp;
+      expect(app.part, ZosPart.admin);
+    }
+    // Other addresses are not the admin panel.
+    expect(
+      zosPartFor(Uri.parse('https://airlink.example/administrator')),
+      isNull,
+    );
+    expect(zosAppFor(Uri.parse('https://airlink.example/airlink')), isNull);
   });
 
   test('?mode=test is ignored: there is no test mode', () {
@@ -111,7 +196,7 @@ void main() {
       zosPartFor(Uri.parse('https://airlink.example/KSS/customer?mode=test')),
       ZosPart.customer,
     );
-    expect((app! as AppWorkspace).initialAppId, isNull);
+    expect((app! as KssWorkspace).initialAppId, isNull);
   });
 }
 

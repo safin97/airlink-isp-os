@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'mobile_session.dart';
@@ -12,7 +13,18 @@ class NativeApiClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final origin = mobileServer ?? const String.fromEnvironment('API_BASE');
-    if (request.url.scheme != 'https' || request.url.origin != origin) {
+    final localDevelopment =
+        kDebugMode &&
+        const bool.fromEnvironment('ALLOW_LOCAL_API') &&
+        request.url.scheme == 'http' &&
+        const [
+          '127.0.0.1',
+          'localhost',
+          '10.0.2.2',
+          '::1',
+        ].contains(request.url.host);
+    if ((request.url.scheme != 'https' && !localDevelopment) ||
+        request.url.origin != origin) {
       throw const FormatException(
         'Configure your trusted HTTPS AirLink server in the mobile app.',
       );

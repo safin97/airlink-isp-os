@@ -18,10 +18,10 @@ def test_public_gateway_exposes_only_zos_and_required_assets(tmp_path):
 
     with gateway(tmp_path, upstream) as client:
         assert client.get('/', follow_redirects=False).headers['location'] == '/KSS/customer'
-        for path in ['/KSS', '/kss/office', '/KSS/customer', '/KSS/customer/zos', '/KSS/driver', '/KSS/bus?key=test', '/KSS/airlink-company', '/KSS/customer/airlink-company']:
+        for path in ['/KSS', '/KSS/manage', '/kss/office', '/KSS/customer', '/KSS/customer/zos', '/KSS/driver', '/KSS/bus?key=test', '/KSS/airlink-company', '/KSS/customer/airlink-company']:
             assert client.get(path).status_code == 200
         # The old /ZOS address forwards to /KSS.
-        for old, new in [('/ZOS', '/KSS'), ('/zos/driver', '/KSS/driver'), ('/ZOS/bus?key=test', '/KSS/bus?key=test')]:
+        for old, new in [('/ZOS', '/KSS'), ('/ZOS/manage', '/KSS/manage'), ('/zos/driver', '/KSS/driver'), ('/ZOS/bus?key=test', '/KSS/bus?key=test')]:
             assert client.get(old, follow_redirects=False).headers['location'] == new
         assert client.get('/main.dart.js').status_code == 200
         for path in ['/airlink', '/client', '/index.html', '/docs', '/openapi.json', '/api/users', '/api/auth/login', '/api/integrations/sas4/users', '/.env', '/api/zos/%252e%252e/auth/login']:
@@ -137,3 +137,22 @@ def test_advertisement_upload_has_own_limit_and_keeps_owner_token(tmp_path):
         assert response.status_code == 201
         assert len(seen) == 1 and len(seen[0].content) == 600000
         assert seen[0].headers['authorization'] == 'Bearer owner'
+
+
+def test_kss_internet_forwarding_preserves_shared_identity_without_isp_cookies(tmp_path):
+    seen = []
+    def upstream(request):
+        seen.append(request)
+        return httpx.Response(200, stream=httpx.ByteStream(b'{"ok":true}'))
+    with gateway(tmp_path, upstream) as client:
+        path = '/api/zos/kss/internet/login'
+        assert client.post(path, json={}).status_code == 403
+        assert client.post(path, headers={'X-AirLink-Request':'1','Origin':'https://evil.example'},json={}).status_code==403
+        assert seen == []
+        assert client.post(path, headers={'Authorization':'Bearer KSS-CUSTOMER','X-AirLink-Request':'1',
+            'Origin':'http://testserver','Cookie':'airlink_client=ISP; airlink_refresh=STAFF'},json={}).status_code==200
+        assert seen[-1].headers['authorization']=='Bearer KSS-CUSTOMER'
+        assert seen[-1].headers['x-airlink-request']=='1'
+        assert seen[-1].headers['origin']=='http://testserver'
+        assert seen[-1].headers['host']=='testserver'
+        assert 'cookie' not in seen[-1].headers

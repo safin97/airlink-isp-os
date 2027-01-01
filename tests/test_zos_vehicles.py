@@ -61,13 +61,27 @@ class Store:
         self.files = {k:v for k,v in self.files.items() if k[0] != id}
 
 
-@pytest.fixture
-def store(monkeypatch):
-    store = Store()
+@pytest.fixture(params=['memory', 'database'])
+def store(request, client, monkeypatch):
+    # Every test runs on the in-memory store and on the AirLink database store.
+    store = Store() if request.param == 'memory' else vehicle_catalog.DatabaseVehicleStore()
+    if request.param == 'database':  # these tests start from a Camry without its built-in 3D model
+        from airlink.models import ZosSetting
+        with SessionLocal() as db:
+            db.add(ZosSetting(key=store.BUILT_IN_3D, value='test'))
+            db.commit()
     app.dependency_overrides[vehicle_catalog.vehicle_store] = lambda: store
     monkeypatch.setattr(vehicle_catalog, 'vehicle_store', lambda: store)
     yield store
     app.dependency_overrides.pop(zos_vehicles.vehicle_store, None)
+
+
+def asset_count(store):
+    if isinstance(store, Store):
+        return len(store.assets)
+    from airlink.models import ZosVehicleAsset
+    with SessionLocal() as db:
+        return db.query(ZosVehicleAsset).count()
 
 
 def body(model):
@@ -141,7 +155,7 @@ def test_upload_transparent_icons_conflict_cleanup_and_delete(client, boss, stor
     assert download.status_code == 200 and download.headers['content-type'] == 'image/png'
     assert len(download.content) == asset['files']['image.png']['size']
     assert client.post(path + '?version=1', headers=boss, files={'files':('icon.png',image_bytes(),'image/png')}).status_code == 409
-    assert len(store.assets) == 1  # Failed optimistic save cleans its upload.
+    assert asset_count(store) == 1  # Failed optimistic save cleans its upload.
     assert client.delete(path + '?version=2&color=%23F5F5F5', headers=boss).status_code == 200
     assert client.get(asset['url']).status_code == 404
 
@@ -177,3 +191,32 @@ def test_upload_body_is_limited_before_parsing(client):
                            content=b'', headers={'Content-Length': str(40 * 1024 * 1024),
                                                 'Content-Type': 'multipart/form-data; boundary=test'})
     assert response.status_code == 413
+
+
+def test_without_firebase_the_catalog_uses_the_database(client, boss, monkeypatch):
+    monkeypatch.delenv('ZOS_FIREBASE_PROJECT', raising=False)
+    models = client.get('/api/zos/vehicle-models', headers=boss)
+    assert models.status_code == 200, models.text
+    assert [m['id'] for m in models.json()['models']] == [DEFAULT_VEHICLE_ID]
+    camry = models.json()['models'][0]
+    assert (camry['manufacturer'], camry['model'], camry['year'], camry['trim'], camry['region']) == \
+        ('Toyota', 'Camry', 2023, 'LE', 'USA')
+    data = body(camry)
+    data.pop('version')
+    data.update(manufacturer='Kia', model='Optima', year=2016, trim='LX', region='GCC')
+    assert client.post('/api/zos/vehicle-models', headers=boss, json=data).status_code == 201
+    assert len(client.get('/api/zos/vehicle-models', headers=boss).json()['models']) == 2
+
+
+def test_the_built_in_camry_has_its_3d_model(client, boss, monkeypatch):
+    monkeypatch.delenv('ZOS_FIREBASE_PROJECT', raising=False)
+    camry = client.get('/api/zos/vehicle-models', headers=boss).json()['models'][0]
+    model = camry['assets']['model_3d']
+    assert model['triangles'] < 300_000 and camry['paint_materials'] == ['BodyPaint']
+    download = client.get(model['url'])
+    assert download.status_code == 200 and download.content[:4] == b'glTF'
+    # Removed by the owner, it is not added again.
+    assert client.delete(f"/api/zos/vehicle-models/{DEFAULT_VEHICLE_ID}/assets/model_3d?version={camry['version']}",
+                         headers=boss).status_code == 200
+    again = client.get('/api/zos/vehicle-models', headers=boss).json()['models'][0]
+    assert 'model_3d' not in again['assets']

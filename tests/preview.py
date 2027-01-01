@@ -167,6 +167,8 @@ async def preview_lifespan(app):
     customer_messages = None
     twilio_whatsapp_messages = None
     pin_payments = None
+    wallet_payments = asyncio.create_task(api.kss_wallet.funding_worker()) if fib_payments else None
+    taxi_dispatch = asyncio.create_task(api.kss_taxi.dispatch_worker())
     api.system_stats_service.start()
     if fib_payments and (args.no_automations or not args.live):
         # Only the FIB checker: it confirms paid orders and recharges the customer.
@@ -218,6 +220,13 @@ async def preview_lifespan(app):
     try:
         yield
     finally:
+        if wallet_payments:
+            wallet_payments.cancel()
+            with suppress(asyncio.CancelledError):
+                await wallet_payments
+        taxi_dispatch.cancel()
+        with suppress(asyncio.CancelledError):
+            await taxi_dispatch
         if pin_payments:
             pin_payments.cancel()
             with suppress(asyncio.CancelledError):
@@ -268,6 +277,24 @@ if 'telegram_settings' in inspect(engine).get_table_names() and 'user_id' not in
 Base.metadata.create_all(engine)
 # The local preview retains an existing SQLite database between starts.
 from sqlalchemy import inspect, text
+# Preserve existing links when allowing several KSS accounts per subscription.
+if any(constraint['name'] == 'uq_kss_internet_subscriber'
+       for constraint in inspect(engine).get_unique_constraints('kss_internet_link')):
+    import sqlite3
+    import importlib.util
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    backup_path = ROOT / '.local' / ('before-shared-internet-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite')
+    backup_path.touch(mode=0o600, exist_ok=False)
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    spec = importlib.util.spec_from_file_location('kss_shared_internet_migration',
+        ROOT / 'database/versions/e9a1b3c5d7f0_kss_shared_internet.py')
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
 # Older local ZOS databases predate saved road paths. Preserve stations and accounts.
 zos_line_columns = {column['name'] for column in inspect(engine).get_columns('zos_bus_line')}
 missing_road_columns = {'road_going', 'road_back', 'return_stations'} - zos_line_columns

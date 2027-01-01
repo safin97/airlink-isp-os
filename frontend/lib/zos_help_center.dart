@@ -6,7 +6,15 @@ import 'branding.dart';
 import 'workspace_theme.dart';
 
 class ZosHelpButton extends StatelessWidget {
-  const ZosHelpButton({super.key});
+  const ZosHelpButton({
+    super.key,
+    this.onDark = false,
+    this.icon = Icons.mic_rounded,
+  });
+  final bool onDark;
+
+  /// The KSS home shows headphones; elsewhere the microphone stays.
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<AppLanguage>(
@@ -24,18 +32,18 @@ class ZosHelpButton extends StatelessWidget {
           tooltip: tr('Help Center'),
           onPressed: open,
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          color: context.workspaceInk,
-          icon: const Icon(Icons.mic_rounded, size: 23),
+          color: onDark ? Colors.white : context.workspaceInk,
+          icon: Icon(icon, size: 23),
         );
       }
       return TextButton.icon(
         key: const ValueKey('zos-help-center'),
         onPressed: open,
         style: TextButton.styleFrom(
-          foregroundColor: context.workspaceInk,
+          foregroundColor: onDark ? Colors.white : context.workspaceInk,
           minimumSize: const Size(48, 48),
         ),
-        icon: const Icon(Icons.mic_rounded, size: 22),
+        icon: Icon(icon, size: 22),
         label: const AppText('Help Center'),
       );
     },

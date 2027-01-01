@@ -7,6 +7,102 @@ import 'package:zos/zos.dart';
 void main() {
   setUp(() => zosAppearance.useStore(MemoryStore()));
   tearDown(() => zosAppearance.useStore(MemoryStore()));
+  for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'KSS management is beside sections and Transport stays a sibling at $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const sections = [
+          WorkspaceAppDefinition(
+            id: 'section-transport',
+            name: 'Transport',
+            description: '',
+            path: '/KSS?section=section-transport',
+            icon: Icons.directions_bus,
+            colors: [Colors.blue, Colors.cyan],
+          ),
+          WorkspaceAppDefinition(
+            id: 'section-restaurant',
+            name: 'Restaurant',
+            description: '',
+            path: '/KSS?section=section-restaurant',
+            icon: Icons.restaurant,
+            colors: [Colors.orange, Colors.yellow],
+          ),
+        ];
+        var transportStarts = 0, managementStarts = 0, refreshes = 0;
+        final paths = <String>[];
+        await tester.pumpWidget(
+          AppWorkspace(
+            sectionsFirst: true,
+            sections: sections,
+            apps: [workspaceApps.firstWhere((a) => a.id == 'zos')],
+            appSections: const {'zos': 'section-transport'},
+            managementBuilder: (_) {
+              managementStarts++;
+              return const Text('Global section editor');
+            },
+            onManagementClosed: () => refreshes++,
+            appBuilders: {
+              'zos': (_) {
+                transportStarts++;
+                return const Text('Transport tools');
+              },
+            },
+            onLocationChanged: paths.add,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Transport'), findsOneWidget);
+        expect(find.text('Restaurant'), findsOneWidget);
+        expect(transportStarts + managementStarts, 0);
+        final manage = find.byKey(const ValueKey('workspace-manage'));
+        expect(manage, findsOneWidget);
+        await tester.ensureVisible(manage);
+        await tester.tap(manage);
+        await tester.pumpAndSettle();
+        expect(find.text('KSS management'), findsOneWidget);
+        expect(find.text('Global section editor'), findsOneWidget);
+        expect(find.text('Transport'), findsNothing);
+        expect(paths.last, '/KSS/manage');
+        expect(transportStarts, 0);
+        await tester.tap(find.byKey(const ValueKey('workspace-home')));
+        await tester.pumpAndSettle();
+        expect(paths.last, '/KSS');
+        expect(refreshes, 1);
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-section-section-transport')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('workspace-app-zos')), findsOneWidget);
+        expect(find.text('Restaurant'), findsNothing);
+        expect(manage, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('workspace-app-zos')));
+        await tester.pumpAndSettle();
+        expect(find.text('Transport tools'), findsOneWidget);
+        expect(find.text('Global section editor'), findsNothing);
+        expect(transportStarts, 1);
+        final router = tester
+            .widget<MaterialApp>(find.byType(MaterialApp))
+            .routerConfig!
+            .routerDelegate;
+        await router.setNewRoutePath(Uri.parse('/KSS/manage'));
+        await tester.pumpAndSettle();
+        expect(find.text('Global section editor'), findsOneWidget);
+        expect(find.text('Transport tools'), findsNothing);
+        expect(managementStarts, 1);
+        await router.popRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Restaurant'), findsOneWidget);
+        expect(refreshes, 2);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final width in [320.0, 390.0, 430.0, 1440.0]) {
     testWidgets('KSS workspace opens and resumes Transport at $width', (
       tester,

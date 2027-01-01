@@ -18,8 +18,9 @@ import time
 from pathlib import Path
 
 MARKER = '# AirLink KSS pages (added by update)'
-PARTS = ('', '/office', '/customer', '/customer/zos', '/customer/airlink-company',
-         '/airlink-company', '/driver', '/bus')
+PARTS = ('', '/manage', '/office', '/customer', '/customer/zos', '/customer/airlink-company',
+         '/airlink-company', '/driver', '/bus', '/admin')
+EXTRA = ('/admin',)  # The owner's admin panel also opens at /admin.
 PREFIXES = ('/KSS', '/kss', '/ZOS', '/zos')  # /ZOS is KSS's old address.
 BACKUPS = Path('/var/lib/airlink/nginx-backups')
 AIRLINK_PAGE = re.compile(r'location\s*=\s*/airlink\s*\{[^{}]*try_files\s+/index\.html[^{}]*\}')
@@ -48,20 +49,39 @@ def server_blocks(text):
     return blocks
 
 
-def kss_lines(indent):
-    lines = [indent + MARKER]
-    for prefix in PREFIXES:
-        for part in PARTS:
-            lines.append(f'{indent}location = {prefix}{part} {{ try_files /index.html =404; }}')
+def locations():
+    paths = [prefix + part for prefix in PREFIXES for part in PARTS] + list(EXTRA)
+    return [f'location = {path} {{ try_files /index.html =404; }}' for path in paths]
+
+
+def kss_lines(indent, only=None):
+    lines = [] if only is not None else [indent + MARKER]
+    lines += [indent + line for line in (locations() if only is None else only)]
     return '\n'.join(lines) + '\n'
+
+
+def add_missing(block):
+    """A block changed by an older update gets the pages added since."""
+    have = re.sub(r'\s+', ' ', block)
+    missing = [line for line in locations() if line not in have]
+    if not missing:
+        return block
+    at = block.index(MARKER)
+    line_start = block.rfind('\n', 0, at) + 1
+    indent = block[line_start:at]
+    line_end = block.find('\n', at) + 1
+    return block[:line_end] + kss_lines(indent, missing) + block[line_end:]
 
 
 def add_routes(text):
     """Return text with KSS locations added to each matching server block."""
     for start, end in reversed(server_blocks(text)):
         block = text[start:end]
+        if MARKER in block:
+            text = text[:start] + add_missing(block) + text[end:]
+            continue
         page = AIRLINK_PAGE.search(re.sub(r'#[^\n]*', lambda m: ' ' * len(m.group()), block))
-        if not page or MARKER in block:
+        if not page:
             continue
         line_end = block.find('\n', page.end())
         line_end = len(block) - 1 if line_end < 0 else line_end + 1

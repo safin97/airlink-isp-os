@@ -9,10 +9,23 @@ import 'vehicle_interaction.dart';
 /// A resizable trip sheet. The map stays mounted above it, including web/native
 /// platform views, so map controls remain visible and cannot intercept the sheet.
 class ZosTripMapPanel extends StatefulWidget {
-  const ZosTripMapPanel({super.key, required this.map, required this.child});
+  const ZosTripMapPanel({
+    super.key,
+    required this.map,
+    required this.child,
+    this.title,
+    this.initialExtent = .28,
+    this.expandRequest = 0,
+    this.collapseRequest = 0,
+    this.desktopPanel = false,
+  });
 
   final Widget map;
   final Widget child;
+  final String? title;
+  final double initialExtent;
+  final int expandRequest, collapseRequest;
+  final bool desktopPanel;
 
   @override
   State<ZosTripMapPanel> createState() => _ZosTripMapPanelState();
@@ -20,15 +33,21 @@ class ZosTripMapPanel extends StatefulWidget {
 
 class _ZosTripMapPanelState extends State<ZosTripMapPanel>
     with SingleTickerProviderStateMixin {
-  static const peek = .28;
   static const expanded = .88;
   late final extent = AnimationController(
     vsync: this,
-    value: peek,
+    value: widget.initialExtent,
     duration: const Duration(milliseconds: 240),
   );
   final scroll = ScrollController();
   bool handlingPointer = false;
+
+  @override
+  void didUpdateWidget(ZosTripMapPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expandRequest != widget.expandRequest) moveTo(expanded);
+    if (oldWidget.collapseRequest != widget.collapseRequest) moveTo(0);
+  }
 
   void handlePointer(bool active) {
     if (handlingPointer != active) setState(() => handlingPointer = active);
@@ -47,12 +66,50 @@ class _ZosTripMapPanelState extends State<ZosTripMapPanel>
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
+      if (widget.desktopPanel && size.maxWidth >= 760) {
+        return Row(
+          key: const ValueKey('taxiu-desktop-layout'),
+          children: [
+            SizedBox(
+              width: 390,
+              child: Material(
+                color: context.zosSurface,
+                child: SingleChildScrollView(
+                  key: const ValueKey('zos-trip-sheet-scroll'),
+                  controller: scroll,
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        widget.title ?? context.zos('tripDetails'),
+                        style: const TextStyle(
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      widget.child,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: KeyedSubtree(
+                key: const ValueKey('transport-map-pane'),
+                child: widget.map,
+              ),
+            ),
+          ],
+        );
+      }
       final height = size.maxHeight;
       if (height <= 0) return const SizedBox.shrink();
-      final handleHeight = math.min(72.0, height);
+      final handleHeight = math.min(widget.desktopPanel ? 58.0 : 72.0, height);
       final minimum = handleHeight / height;
       final maximum = math.max(minimum, expanded);
-      final middle = peek.clamp(minimum, maximum);
+      final middle = widget.initialExtent.clamp(minimum, maximum);
       // Scaffolds remove keyboard insets from their body's MediaQuery after
       // resizing. The view still reports them, including inside the workspace.
       final keyboard = View.of(context).viewInsets.bottom > 0;
@@ -144,7 +201,7 @@ class _ZosTripMapPanelState extends State<ZosTripMapPanel>
                                     ? 0
                                     : target == maximum
                                     ? expanded
-                                    : peek,
+                                    : widget.initialExtent,
                               );
                             },
                             onVerticalDragCancel: () => handlePointer(false),
@@ -180,7 +237,10 @@ class _ZosTripMapPanelState extends State<ZosTripMapPanel>
                                               children: [
                                                 Expanded(
                                                   child: Text(
-                                                    context.zos('tripDetails'),
+                                                    widget.title ??
+                                                        context.zos(
+                                                          'tripDetails',
+                                                        ),
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,

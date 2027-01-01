@@ -1,5 +1,9 @@
 // Known server refusals in Kurdish Badini and Arabic.
 const zosErrorWords = <String, List<String>>{
+  "Only the KSS owner can open the admin panel": [
+    "تنێ خودانێ KSS دشێت پانێلا ئەدمینێ ڤەکەت",
+    "مالك KSS وحده يمكنه فتح لوحة الإدارة",
+  ],
   "Wrong phone number or password": [
     "ژمارا تەلەفۆنێ یان پەیڤا نهێنی خەلەتە",
     "رقم الهاتف أو كلمة المرور غير صحيحة",

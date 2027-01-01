@@ -186,7 +186,7 @@ class _CustomerVehicleMapState extends State<CustomerVehicleMap>
             Polyline(
               points: widget.route!.points,
               strokeWidth: 6,
-              color: const Color(0xff167adc),
+              color: context.isTaxiu ? context.zosInk : const Color(0xff167adc),
               borderColor: Colors.white,
               borderStrokeWidth: 2,
             ),
