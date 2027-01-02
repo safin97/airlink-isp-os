@@ -274,6 +274,24 @@ if 'telegram_settings' in inspect(engine).get_table_names() and 'user_id' not in
     with engine.begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
+# Add manager phone activation without requiring existing accounts to verify.
+if 'zos_staff' in inspect(engine).get_table_names() and 'phone' not in {
+        col['name'] for col in inspect(engine).get_columns('zos_staff')}:
+    import sqlite3
+    import importlib.util
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    backup_path = '/tmp/airlink-before-manager-phone-' + now().strftime('%Y%m%dT%H%M%S') + '.sqlite'
+    with sqlite3.connect('/tmp/airlink-browser-qa.sqlite') as source, sqlite3.connect(backup_path) as backup:
+        source.backup(backup)
+    os.chmod(backup_path, 0o600)
+    spec = importlib.util.spec_from_file_location('manager_phone_migration',
+        ROOT / 'database/versions/d3f5a7b9c1e4_kss_manager_phone.py')
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
 Base.metadata.create_all(engine)
 # The local preview retains an existing SQLite database between starts.
 from sqlalchemy import inspect, text

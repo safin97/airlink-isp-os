@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
-import 'live_map_page.dart' show zakho;
+import 'transport_map.dart';
 import 'theme.dart';
 
-/// A map of Zakho with the OpenStreetMap credit, for the phone pages.
+/// An OpenStreetMap map of Zakho, for the phone pages.
 class ZosMap extends StatelessWidget {
   const ZosMap({
     super.key,
@@ -16,6 +16,8 @@ class ZosMap extends StatelessWidget {
     this.lines = const [],
     this.routes = const [],
     this.minZoom = 11,
+    this.overlays = const [],
+    this.showSearch = true,
   });
 
   final List<Marker> markers;
@@ -23,6 +25,8 @@ class ZosMap extends StatelessWidget {
   final MapController? controller;
   final TileProvider? tileProvider;
   final double minZoom;
+  final bool showSearch;
+  final List<Widget> overlays;
 
   /// Straight lines, for example pickup to destination.
   final List<(LatLng, LatLng)> lines;
@@ -31,59 +35,28 @@ class ZosMap extends StatelessWidget {
   final List<Polyline> routes;
 
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) => TransportMap(
+    controller: controller,
+    tileProvider: tileProvider,
+    minZoom: minZoom,
+    onTap: onTap,
+    overlays: overlays,
+    showSearch: showSearch,
     children: [
-      FlutterMap(
-        mapController: controller,
-        options: MapOptions(
-          initialCenter: zakho,
-          initialZoom: 14,
-          minZoom: minZoom,
-          maxZoom: 19,
-          backgroundColor: context.zosGround,
-          onTap: onTap == null ? null : (_, point) => onTap!(point),
+      if (routes.isNotEmpty) PolylineLayer(polylines: routes),
+      if (lines.isNotEmpty)
+        PolylineLayer(
+          polylines: [
+            for (final (a, b) in lines)
+              Polyline(
+                points: [a, b],
+                strokeWidth: 4,
+                color: context.zosInk,
+                pattern: StrokePattern.dashed(segments: const [10, 8]),
+              ),
+          ],
         ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.airlink.isp_os.zos',
-            tileProvider: tileProvider,
-            tileBuilder: context.zosNight ? darkModeTileBuilder : null,
-            maxNativeZoom: 19,
-          ),
-          if (routes.isNotEmpty) PolylineLayer(polylines: routes),
-          if (lines.isNotEmpty)
-            PolylineLayer(
-              polylines: [
-                for (final (a, b) in lines)
-                  Polyline(
-                    points: [a, b],
-                    strokeWidth: 4,
-                    color: context.zosInk,
-                    pattern: StrokePattern.dashed(segments: const [10, 8]),
-                  ),
-              ],
-            ),
-          MarkerLayer(markers: markers),
-        ],
-      ),
-      // OpenStreetMap asks every map to show this.
-      PositionedDirectional(
-        end: 8,
-        bottom: 8,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          decoration: BoxDecoration(
-            color: context.zosSurface,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            '©️ OpenStreetMap',
-            textDirection: TextDirection.ltr,
-            style: TextStyle(fontSize: 12, color: context.zosMuted),
-          ),
-        ),
-      ),
+      MarkerLayer(markers: markers),
     ],
   );
 }

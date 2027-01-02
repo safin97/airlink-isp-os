@@ -6,6 +6,21 @@ from fastapi.testclient import TestClient
 from scripts.zos_public import create_app
 
 
+def test_public_map_api_keeps_relative_links_and_search_errors(tmp_path):
+    seen = []
+    def upstream(request):
+        seen.append(str(request.url))
+        if request.url.path.endswith('/config'):
+            return httpx.Response(200, stream=httpx.ByteStream(b'{"provider":"OpenStreetMap","search_url":"/api/zos/maps/search"}'), headers={'Content-Type':'application/json'})
+        return httpx.Response(429, stream=httpx.ByteStream(b'{"detail":"Wait before searching"}'), headers={'Retry-After':'2'})
+    with gateway(tmp_path, upstream) as client:
+        response=client.get('/api/zos/maps/config')
+        assert response.json()['search_url']=='/api/zos/maps/search'
+        response=client.get('/api/zos/maps/search?q=Zakho')
+        assert response.status_code==429 and response.headers['retry-after']=='2'
+        assert seen[-1].endswith('/api/zos/maps/search?q=Zakho')
+
+
 def gateway(tmp_path, handler):
     (tmp_path / 'index.html').write_text('<html>ZOS</html>')
     (tmp_path / 'main.dart.js').write_text('/* Flutter build */')
@@ -19,7 +34,9 @@ def test_public_gateway_exposes_only_zos_and_required_assets(tmp_path):
     with gateway(tmp_path, upstream) as client:
         assert client.get('/', follow_redirects=False).headers['location'] == '/KSS/customer'
         for path in ['/KSS', '/KSS/manage', '/kss/office', '/KSS/customer', '/KSS/customer/zos', '/KSS/driver', '/KSS/bus?key=test', '/KSS/airlink-company', '/KSS/customer/airlink-company']:
-            assert client.get(path).status_code == 200
+            response = client.get(path)
+            assert response.status_code == 200
+            assert response.headers['referrer-policy'] == 'strict-origin-when-cross-origin'
         # The old /ZOS address forwards to /KSS.
         for old, new in [('/ZOS', '/KSS'), ('/ZOS/manage', '/KSS/manage'), ('/zos/driver', '/KSS/driver'), ('/ZOS/bus?key=test', '/KSS/bus?key=test')]:
             assert client.get(old, follow_redirects=False).headers['location'] == new

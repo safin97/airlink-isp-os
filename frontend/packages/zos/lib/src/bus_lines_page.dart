@@ -460,29 +460,26 @@ class _BusLinesPageState extends State<BusLinesPage> {
   @override
   Widget build(BuildContext context) {
     final stations = shown;
-    final mapView = Stack(
-      children: [
-        ZosMap(
-          controller: map,
-          tileProvider: widget.tileProvider,
-          onTap: draft == null ? null : addStation,
-          routes:
-              draft?.routes ?? (line == null ? const [] : zosLineRoutes(line!)),
-          markers: [
-            for (final (i, s) in stations.indexed)
-              zosStationPin(s, i, stations.length),
-            if (draft == null)
-              for (final b in buses)
-                if (b.live case final spot?
-                    when line == null || b.lineId == line!.id)
-                  zosBusPin(spot),
-          ],
-        ),
+    final mapView = ZosMap(
+      controller: map,
+      tileProvider: widget.tileProvider,
+      onTap: draft == null ? null : addStation,
+      routes: draft?.routes ?? (line == null ? const [] : zosLineRoutes(line!)),
+      markers: [
+        for (final (i, s) in stations.indexed)
+          zosStationPin(s, i, stations.length),
+        if (draft == null)
+          for (final b in buses)
+            if (b.live case final spot?
+                when line == null || b.lineId == line!.id)
+              zosBusPin(spot),
+      ],
+      overlays: [
         PositionedDirectional(start: 12, top: 12, child: const ZosBusLegend()),
         if (draft != null)
           PositionedDirectional(
             start: 12,
-            bottom: 12,
+            bottom: 42,
             end: 140,
             child: Container(
               key: const ValueKey('zos-bus-tap-hint'),

@@ -7,6 +7,7 @@ import 'client_arabic.dart';
 import 'airlink_promo_words.dart';
 import 'kss_words.dart';
 import 'kss_mini_words.dart';
+import 'kss_manager_words.dart';
 import 'app_theme.dart';
 
 enum AppLanguage {
@@ -46,7 +47,11 @@ void setAppLanguage(AppLanguage language) {
 String tr(String text) {
   final language = appLanguage.value;
   if (language == AppLanguage.english) return text;
-  final promo = kssMiniWords[text] ?? kssSuperWords[text] ?? airlinkPromoWords[text];
+  final promo =
+      kssManagerWords[text] ??
+      kssMiniWords[text] ??
+      kssSuperWords[text] ??
+      airlinkPromoWords[text];
   if (promo != null) {
     return promo[switch (language) {
       AppLanguage.badini => 0,

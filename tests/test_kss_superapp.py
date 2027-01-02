@@ -117,7 +117,7 @@ def test_preferences_profile_notifications_and_access(client, boss):
     catalog(client, boss)
     one, two = customer(client), customer(client, '07701230001')
     user = client.get(S + '/me', headers=one).json()
-    body = {'favorites': ['shop'], 'shortcuts': ['taxi'], 'version': user['version'], 'language': 'ar', 'appearance': 'night'}
+    body = {'favorites': ['shop'], 'shortcuts': [], 'version': user['version'], 'language': 'ar', 'appearance': 'night'}
     assert client.put(S + '/preferences', headers=one, json=body).status_code == 200
     assert client.put(S + '/preferences', headers=one, json=body).status_code == 409
     assert client.get(S + '/me', headers=two).json()['preferences'] == {}

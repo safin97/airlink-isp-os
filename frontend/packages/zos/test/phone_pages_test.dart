@@ -142,7 +142,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('zos-customer-go')));
       await tester.pumpAndSettle();
       expect(store.read('zos.customer'), 'c-token');
-      expect(find.text('©️ OpenStreetMap'), findsOneWidget);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
       expect(
         find.text('Tap the map where the taxi should pick you up'),
         findsOneWidget,

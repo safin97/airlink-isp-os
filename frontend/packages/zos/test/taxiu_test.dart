@@ -38,6 +38,16 @@ class TaxiuServer {
   };
   late final server = FakeZos((method, path, body, token) {
     switch (path) {
+      case '/zos/maps/search':
+        return (
+          200,
+          {
+            'places': [
+              {...homePoint, 'address': 'Zakho'},
+              {...parkPoint, 'address': 'Zakho'},
+            ],
+          },
+        );
       case '/zos/customer/config':
         return (200, {'google_client_id': null});
       case '/zos/customer/me':
@@ -315,6 +325,39 @@ void main() {
       expect(server.booking!['destination'], parkPoint);
       expect(server.booking!.containsKey('price'), isFalse);
       expect(find.byKey(const ValueKey('zos-trip-new')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'OpenStreetMap address selections populate the quote and explicit booking',
+    (tester) async {
+      screen(tester, const Size(390, 844), addTearDown);
+      final server = TaxiuServer();
+      await open(tester, server, ZosLanguage.english);
+      for (final entry in [('pickup', homePoint), ('destination', parkPoint)]) {
+        await click(tester, ValueKey('taxiu-${entry.$1}'));
+        await click(tester, const ValueKey('taxiu-picker-search'));
+        await tester.enterText(
+          find.byKey(const ValueKey('map-place-query')),
+          '${entry.$2['name']}',
+        );
+        await click(tester, const ValueKey('map-place-search'));
+        await tester.tap(find.widgetWithText(ListTile, '${entry.$2['name']}'));
+        await tester.pump();
+        await click(tester, const ValueKey('map-place-confirm'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+      }
+      expect(server.lastQuote!['pickup'], {'lat': 37.14, 'lng': 42.68});
+      expect(server.lastQuote!['destination'], {'lat': 37.15, 'lng': 42.69});
+      expect(server.booking, isNull);
+      await click(tester, const ValueKey('taxiu-find-ride'));
+      await tester.ensureVisible(find.byKey(const ValueKey('zos-order-taxi')));
+      await tester.tap(find.byKey(const ValueKey('zos-order-taxi')));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(server.booking!['pickup'], homePoint);
+      expect(server.booking!['destination'], parkPoint);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

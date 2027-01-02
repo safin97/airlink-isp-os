@@ -364,12 +364,12 @@ def test_customer_rates_the_trip_with_stars(client, boss):
 
 
 def test_gmail_sign_in(client, boss, monkeypatch):
-    assert client.get('/api/zos/customer/config').json() == {'google_client_id': None, 'email_signup': False}
+    assert client.get('/api/zos/customer/config').json() == {'google_client_id': None, 'email_signup': False, 'whatsapp_signup': False, 'sms_signup': False}
     assert client.post('/api/zos/customer/google', json={'credential': 'x' * 40}).status_code == 503  # not set up
     assert client.put('/api/zos/settings', headers=boss, json={'google_client_id': 'not-a-client-id'}).status_code == 422
     client_id = '1234567890-abc.apps.googleusercontent.com'
     assert client.put('/api/zos/settings', headers=boss, json={'google_client_id': client_id}).status_code == 200
-    assert client.get('/api/zos/customer/config').json() == {'google_client_id': client_id, 'email_signup': False}
+    assert client.get('/api/zos/customer/config').json() == {'google_client_id': client_id, 'email_signup': False, 'whatsapp_signup': False, 'sms_signup': False}
     seen = []
 
     def fake_identity(credential, audience):

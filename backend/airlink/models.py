@@ -860,6 +860,9 @@ class ZosStaff(Base):
     permissions = Column(JSON, nullable=False, default=list)
     status = Column(String(10), nullable=False, default='active')  # active, stopped
     must_change_password = Column(Boolean, nullable=False, default=False)
+    phone = Column(String(20), nullable=False, default='', server_default='')
+    phone_verification_required = Column(Boolean, nullable=False, default=False, server_default='0')
+    phone_verified_at = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=now)
 
@@ -875,6 +878,34 @@ class ZosEmailCode(Base):
     code_digest = Column(String(64), nullable=False)
     tries = Column(Integer, nullable=False, default=0)
     sent_at = Column(DateTime(timezone=True), nullable=False, default=now)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class KssWhatsAppSignup(Base):
+    __tablename__ = 'kss_whatsapp_signup'
+    phone = Column(String(20), primary_key=True)
+    challenge_digest = Column(String(64), nullable=False, unique=True)
+    name = Column(String(80), nullable=False)
+    password_hash = Column(Text, nullable=False)
+    verification_sid = Column(String(34), nullable=True)
+    channel = Column(String(16), nullable=False, default='whatsapp', server_default='whatsapp')
+    config_version = Column(Integer, nullable=False)
+    state = Column(String(12), nullable=False)
+    tries = Column(Integer, nullable=False, default=0)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class KssManagerPhoneChallenge(Base):
+    __tablename__ = 'kss_manager_phone_challenge'
+    staff_id = Column(String(36), ForeignKey('zos_staff.id', ondelete='CASCADE'), primary_key=True)
+    phone = Column(String(20), nullable=False)
+    session_digest = Column(String(64), nullable=False)
+    challenge_digest = Column(String(64), nullable=False, unique=True)
+    verification_sid = Column(String(34), nullable=True)
+    channel = Column(String(16), nullable=False)
+    config_version = Column(Integer, nullable=False)
+    state = Column(String(12), nullable=False)
+    tries = Column(Integer, nullable=False, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=False)
 
 

@@ -32,6 +32,12 @@ Map<String, dynamic> vehicleRendererState(
       'Map',
       'Map marker',
       'Taxi',
+      'Data sources',
+      'Search map',
+      'Enter an address',
+      'No details are available for this place. Choose another result.',
+      'Try again',
+      'Loading map…',
     ])
       text: zosUiText(language, text),
   },

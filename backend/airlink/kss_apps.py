@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from uuid import uuid4
 from urllib.parse import urlparse
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import Field, field_validator, model_validator
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from .kss_ads import IMAGE_PREFIX, moment, uploaded_picture
 from .models import ZosAdvertisementAsset, ZosSetting, ZosStaff, now
 from .security import aware, bearer
 from .zos import office, owner_only, zos_customer
-from .zos_advertisements import KSS_MANAGERS_KEY, StrictInput, blank, localized, runs_apps
+from .zos_advertisements import KSS_MANAGERS_KEY, StrictInput, blank, localized, runs_apps, upload_image
 
 router = APIRouter(prefix='/api/zos/kss/apps', tags=['KSS apps'])
 APPS_KEY = 'kss_apps'
@@ -449,10 +449,7 @@ def save_apps(data: KssAppsInput, ctx=Depends(owner_only), db=Depends(get_db)):
             raise HTTPException(422, 'An app inside an app shows items or a link.')
     organized = section_catalog(apps)
     for entry in organized:
-        for key in ('icon_image', 'cover_image'):
-            picture = entry.get(key)
-            if picture and not db.get(ZosAdvertisementAsset, picture[len(IMAGE_PREFIX):]):
-                raise HTTPException(422, 'An uploaded app image was not found.')
+        validate_artwork(db, entry)
     from .kss_superapp import audit
     audit(db, ctx.staff.id, 'catalog.publish', detail={'version': current['version'] + 1, 'count': len(organized)})
     stage_setting(db, APPS_KEY, before_value, {'apps': organized, 'version': current['version'] + 1})
@@ -483,6 +480,60 @@ def saved_managers(db):
     return read(db, KSS_MANAGERS_KEY, {'managers': {}, 'version': 0})
 
 
+class ManagerPanelInput(StrictInput):
+    title: dict[str, str] = Field(default_factory=blank)
+    message: dict[str, str] = Field(default_factory=blank)
+    accent: Literal['blue', 'teal', 'purple', 'orange'] = 'blue'
+    modules: list[Literal['orders', 'items', 'shop', 'services', 'flights']] = Field(
+        default_factory=lambda: ['shop', 'items', 'orders', 'services', 'flights'], max_length=5)
+    version: int = Field(default=0, ge=0)
+    _words = field_validator('title', 'message')(localized)
+
+    @field_validator('modules')
+    @classmethod
+    def unique_modules(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError('Choose each dashboard tool only once.')
+        return value
+
+
+def manager_panel(db, app_id):
+    return read(db, 'kss_manager_panel:' + app_id, ManagerPanelInput().model_dump())
+
+
+def panel_app(db, app_id):
+    if app_id not in assignable_app_ids(db):
+        raise HTTPException(404, 'App not found')
+
+
+@router.get('/{app_id}/panel')
+def get_manager_panel(app_id: str, ctx=Depends(owner_only), db=Depends(get_db)):
+    panel_app(db, app_id)
+    return manager_panel(db, app_id)
+
+
+@router.put('/{app_id}/panel')
+def save_manager_panel(app_id: str, data: ManagerPanelInput, ctx=Depends(owner_only), db=Depends(get_db)):
+    """Dashboard presentation only; assignments and permissions stay separate."""
+    panel_app(db, app_id)
+    key = 'kss_manager_panel:' + app_id
+    row = db.get(ZosSetting, key)
+    before = row.value if row else None
+    current = manager_panel(db, app_id)
+    if data.version != current['version']:
+        raise HTTPException(409, 'The manager panel changed. Reload before saving.')
+    result = {**data.model_dump(), 'version': data.version + 1}
+    from .kss_superapp import audit
+    try:
+        stage_setting(db, key, before, result)
+        audit(db, ctx.staff.id, 'manager_panel.update', detail={'app_id': app_id, 'version': result['version']})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, 'The manager panel changed. Reload before saving.')
+    return result
+
+
 def stage_setting(db, key, before, data):
     """Stage one setting without committing, rejecting a concurrent change."""
     value = json.dumps(data, ensure_ascii=False)
@@ -495,6 +546,22 @@ def stage_setting(db, key, before, data):
         if changed != 1:
             db.rollback()
             raise HTTPException(409, 'The app list changed. Try saving again.')
+
+
+def validate_artwork(db, app):
+    for key in ('icon_image', 'cover_image'):
+        picture = app.get(key)
+        if picture and not db.get(ZosAdvertisementAsset, picture[len(IMAGE_PREFIX):]):
+            raise HTTPException(422, 'An uploaded app image was not found.')
+
+
+@router.post('/assets', status_code=201)
+async def upload_app_artwork(files: list[UploadFile] = File(...), ctx=Depends(office), db=Depends(get_db)):
+    # Managers can create an app before they have any assignments. Keep the
+    # advertisement upload permissions unchanged and reuse its image processing.
+    if ctx.staff.role not in ('owner', 'manager'):
+        raise HTTPException(403, 'Only owners and managers can upload app artwork.')
+    return await upload_image(files=files, ctx=ctx, db=db)
 
 
 @router.post('', status_code=201)
@@ -510,6 +577,7 @@ def create_app(data: KssAppCreateInput, ctx=Depends(office), db=Depends(get_db))
         app = KssApp.model_validate({**data.model_dump(mode='json'), 'id': app_id}).model_dump(mode='json')
     except ValueError:
         raise HTTPException(422, 'Check the app name, icon, colour and link.')
+    validate_artwork(db, app)
     catalog_before = db.get(ZosSetting, APPS_KEY).value
     next_apps = section_catalog([*current['apps'], app])
     # The app and its automatic manager assignment are one transaction.
@@ -615,7 +683,7 @@ def my_apps(ctx=Depends(office), db=Depends(get_db)):
         if not level and app['mode'] == 'items' and item_ids_for(db, app['id'], ctx.staff):
             level = 'items'
         if level:
-            apps.append({**app, 'scope': level})
+            apps.append({**app, 'scope': level, 'panel': manager_panel(db, app['id'])})
     can_create = ctx.staff.role in ('owner', 'manager')
     return {'owner': owner, 'apps': apps, 'can_create': can_create,
             'can_withdraw': ctx.staff.role in ('owner', 'manager') and ctx.can('wallet_withdrawals'),
@@ -652,10 +720,7 @@ def save_one_app(app_id: str, data: KssAppDetailsInput, ctx=Depends(office), db=
         updated = KssApp.model_validate({**app, **changes}).model_dump(mode='json')
     except ValueError:
         raise HTTPException(422, 'Check the app name, icon, colour and link.')
-    for key in ('icon_image', 'cover_image'):
-        picture = updated.get(key)
-        if picture and not db.get(ZosAdvertisementAsset, picture[len(IMAGE_PREFIX):]):
-            raise HTTPException(422, 'An uploaded app image was not found.')
+    validate_artwork(db, updated)
     from .kss_superapp import audit
     audit(db, ctx.staff.id, 'app.edit', app_id)
     saved = {

@@ -543,7 +543,45 @@ class _KssSignInState extends State<KssSignIn> {
       phone = TextEditingController(),
       password = TextEditingController();
   bool newAccount = false, busy = false;
+  bool whatsappSignup = false,
+      smsSignup = false,
+      configLoading = true,
+      configFailed = false;
   String? problem;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSignup();
+  }
+
+  Future<void> loadSignup() async {
+    setState(() {
+      configLoading = true;
+      configFailed = false;
+    });
+    try {
+      final data = await widget.client.call('/zos/customer/config');
+      if (mounted) {
+        setState(() {
+          whatsappSignup = data['whatsapp_signup'] == true;
+          smsSignup = data['sms_signup'] == true;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => configFailed = true);
+    } finally {
+      if (mounted) setState(() => configLoading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [name, phone, password]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   Future<void> send() async {
     setState(() {
@@ -573,64 +611,86 @@ class _KssSignInState extends State<KssSignIn> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(tr(widget.title), style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 4),
-      Text(tr('Use the same KSS account as Transport.')),
-      const SizedBox(height: 16),
-      if (newAccount) ...[
-        TextField(
-          key: const ValueKey('kss-flights-name'),
-          controller: name,
-          decoration: InputDecoration(
-            labelText: tr('Your name'),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-      ],
-      TextField(
-        key: const ValueKey('kss-flights-phone'),
-        controller: phone,
-        keyboardType: TextInputType.phone,
-        decoration: InputDecoration(
-          labelText: tr(newAccount ? 'Phone number' : 'Phone number or Gmail'),
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        key: const ValueKey('kss-flights-password'),
-        controller: password,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: tr('Password'),
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      if (problem != null) ...[
-        const SizedBox(height: 8),
-        Text(
-          problem!,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
-        ),
-      ],
-      const SizedBox(height: 16),
-      FilledButton(
-        key: const ValueKey('kss-flights-sign-in'),
-        onPressed: busy ? null : send,
-        child: Text(tr(newAccount ? 'Make my account' : 'Sign in')),
-      ),
-      TextButton(
-        onPressed: () => setState(() => newAccount = !newAccount),
-        child: Text(
-          tr(newAccount ? 'I have an account' : 'Make a new account'),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) =>
+      newAccount && (whatsappSignup || smsSignup)
+      ? WhatsAppSignup(
+          client: widget.client,
+          language: ZosLanguage.fromCode(appLanguage.value.code),
+          whatsappEnabled: whatsappSignup,
+          smsEnabled: smsSignup,
+          onDone: (_) => widget.onDone(),
+          onBack: () => setState(() => newAccount = false),
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr(widget.title),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            Text(tr('Use the same KSS account as Transport.')),
+            const SizedBox(height: 16),
+            if (newAccount) ...[
+              TextField(
+                key: const ValueKey('kss-flights-name'),
+                controller: name,
+                decoration: InputDecoration(
+                  labelText: tr('Your name'),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              key: const ValueKey('kss-flights-phone'),
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: tr(
+                  newAccount ? 'Phone number' : 'Phone number or Gmail',
+                ),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('kss-flights-password'),
+              controller: password,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: tr('Password'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (problem != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                problem!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 16),
+            if (newAccount && configLoading) const LinearProgressIndicator(),
+            if (newAccount && configFailed)
+              TextButton(onPressed: loadSignup, child: Text(tr('Try again'))),
+            FilledButton(
+              key: const ValueKey('kss-flights-sign-in'),
+              onPressed: busy || (newAccount && (configLoading || configFailed))
+                  ? null
+                  : send,
+              child: Text(tr(newAccount ? 'Make my account' : 'Sign in')),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() => newAccount = !newAccount),
+              child: Text(
+                tr(newAccount ? 'I have an account' : 'Make a new account'),
+              ),
+            ),
+          ],
+        );
 }
 
 class _Person {

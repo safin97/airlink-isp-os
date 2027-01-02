@@ -44,32 +44,40 @@ class _KssHomeState extends State<KssHome> {
   final search = TextEditingController();
   String query = '', filter = '';
   final initialized = <int>{0};
+  Map<String, dynamic> get homeVisibility =>
+      kssMap(widget.config['home_visibility']);
+  bool shownOnHome(String id) => homeVisibility[id] != false;
   // Taxiu is reached through Transport, never from the home shortcuts.
-  List<Map<String, dynamic>> get shortcuts => kssRows(
-    widget.config['shortcuts'],
-  ).where((s) => s['action'] != 'taxi').toList();
+  List<Map<String, dynamic>> get shortcuts =>
+      kssRows(widget.config['shortcuts'])
+          .where(
+            (s) => s['action'] != 'taxi' && shownOnHome('${s['app_id'] ?? ''}'),
+          )
+          .toList();
   List<WorkspaceAppDefinition> get apps => widget.apps
       .where((a) => a.supportedLanguages.contains(appLanguage.value.code))
       .toList();
 
   List<Map<String, dynamic>> get serviceTiles {
     final sections = widget.sections
-        .where((s) => s.supportedLanguages.contains(appLanguage.value.code))
+        .where(
+          (s) =>
+              s.supportedLanguages.contains(appLanguage.value.code) &&
+              shownOnHome(s.id),
+        )
         .toList();
     final sectionIds = sections.map((s) => s.id).toSet();
-    final chosen = widget.session.preferences['shortcuts'] as List? ?? [];
     final shownSections = <String>{};
     final rows = <Map<String, dynamic>>[];
     for (final row in shortcuts) {
       if (row['action'] == 'section') {
         final id = '${row['app_id']}';
         if (sectionIds.contains(id) && shownSections.add(id)) rows.add(row);
-      } else if (chosen.isEmpty || chosen.contains(row['id'])) {
+      } else {
         rows.add(row);
       }
     }
-    // Services always includes the available sections, including newly added
-    // ones. Saved shortcut choices still apply to the additional quick actions.
+    // Existing sections remain visible by default; owner choices take priority.
     for (final section in sections) {
       if (!shownSections.add(section.id)) continue;
       rows.add({
@@ -77,6 +85,20 @@ class _KssHomeState extends State<KssHome> {
         'name': {'en': tr(section.title)},
         'app_id': section.id,
         'action': 'section',
+      });
+    }
+    // An explicitly selected app gets a direct Home tile even without an
+    // editorial shortcut. Keep existing shortcut names, icons and order.
+    for (final app in apps) {
+      if (homeVisibility[app.id] != true ||
+          rows.any((r) => r['action'] == 'app' && r['app_id'] == app.id)) {
+        continue;
+      }
+      rows.add({
+        'id': 'home-app-${app.id}',
+        'name': {'en': tr(app.title)},
+        'app_id': app.id,
+        'action': 'app',
       });
     }
     return rows;
@@ -172,67 +194,6 @@ class _KssHomeState extends State<KssHome> {
     }
   }
 
-  Future<void> customize() async {
-    if (!await widget.session.signIn(context) || !mounted) return;
-    final choices = shortcuts.where((s) => s['action'] != 'section').toList();
-    var selected = {
-      for (final id in (widget.session.preferences['shortcuts'] as List? ?? []))
-        '$id',
-    };
-    if (selected.isEmpty) selected = choices.map((s) => '${s['id']}').toSet();
-    final result = await showDialog<List<String>>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, set) => AlertDialog(
-          title: Text(tr('Home shortcuts')),
-          content: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final row in choices)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(_shortcutTitle(row)),
-                      value: selected.contains(row['id']),
-                      onChanged: (v) => set(
-                        () => v == true
-                            ? selected.add('${row['id']}')
-                            : selected.remove(row['id']),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(tr('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                context,
-                choices
-                    .where((r) => selected.contains(r['id']))
-                    .map((r) => '${r['id']}')
-                    .toList(),
-              ),
-              child: Text(tr('Save')),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == null) return;
-    try {
-      await widget.session.updatePreferences({'shortcuts': result});
-    } catch (e) {
-      if (mounted) kssError(context, e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.session,
@@ -284,7 +245,9 @@ class _KssHomeState extends State<KssHome> {
       for (final id in widget.config['popular'] as List? ?? [])
         ...shortcuts.where((s) => s['id'] == id),
     ];
-    final airlink = widget.apps.any((a) => a.id == 'airlink-company');
+    final airlink =
+        shownOnHome('airlink-company') &&
+        widget.apps.any((a) => a.id == 'airlink-company');
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Theme(
       data: kssTheme(Theme.of(context).brightness),
@@ -410,6 +373,10 @@ class _KssHomeState extends State<KssHome> {
                             ],
                             const SizedBox(height: 24),
                             KssPromotionalCarousel(
+                              hiddenApps: homeVisibility.entries
+                                  .where((e) => e.value == false)
+                                  .map((e) => e.key)
+                                  .toSet(),
                               showDefault:
                                   widget.config['default_banner'] != false,
                               onOpen: openApp,
@@ -426,8 +393,8 @@ class _KssHomeState extends State<KssHome> {
                                 height:
                                     84 +
                                     (popular.any(_shortcutComingSoon)
-                                            ? 62
-                                            : 34) *
+                                            ? 70
+                                            : 42) *
                                         MediaQuery.textScalerOf(
                                           context,
                                         ).scale(1),
@@ -438,11 +405,13 @@ class _KssHomeState extends State<KssHome> {
                                       const SizedBox(width: 12),
                                   itemBuilder: (context, i) {
                                     final row = popular[i];
+                                    final app =
+                                        [...widget.apps, ...widget.sections]
+                                            .where((a) => a.id == row['app_id'])
+                                            .firstOrNull;
                                     final (icon, color) = _glassIcon(
                                       row,
-                                      widget.apps
-                                          .where((a) => a.id == row['app_id'])
-                                          .firstOrNull,
+                                      app,
                                       KssGlass.of(context),
                                     );
                                     return SizedBox(
@@ -464,11 +433,21 @@ class _KssHomeState extends State<KssHome> {
                                                 borderRadius:
                                                     BorderRadius.circular(14),
                                               ),
-                                              child: Icon(
-                                                icon,
-                                                color: color,
-                                                size: 23,
-                                              ),
+                                              child:
+                                                  _shortcutLogo(
+                                                    row,
+                                                    app,
+                                                  ).isNotEmpty
+                                                  ? KssLogoImage(
+                                                      _shortcutLogo(row, app),
+                                                      size: 44,
+                                                      fallback: icon,
+                                                    )
+                                                  : Icon(
+                                                      icon,
+                                                      color: color,
+                                                      size: 23,
+                                                    ),
                                             ),
                                             const SizedBox(height: 10),
                                             Text(
@@ -494,7 +473,7 @@ class _KssHomeState extends State<KssHome> {
                               ),
                             ],
                             const SizedBox(height: 24),
-                            footer(context),
+                            if (widget.onManage != null) footer(context),
                           ],
                         ),
                       ),
@@ -597,11 +576,6 @@ class _KssHomeState extends State<KssHome> {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          TextButton.icon(
-            onPressed: customize,
-            icon: const Icon(Icons.tune, size: 18),
-            label: Text(tr('Customize home')),
-          ),
           if (widget.onManage != null)
             OutlinedButton.icon(
               key: const ValueKey('workspace-manage-kss'),
@@ -730,7 +704,7 @@ class _KssHomeState extends State<KssHome> {
         const SizedBox(height: 20),
         for (final section in matchingSections)
           ListTile(
-            leading: Icon(section.icon),
+            leading: KssAppIcon(section, size: 44),
             title: Text(tr(section.title)),
             subtitle: Text(tr('Section')),
             trailing: const Icon(Icons.chevron_right),
@@ -828,6 +802,11 @@ class _KssHomeState extends State<KssHome> {
 String _shortcutTitle(Map<String, dynamic> row) =>
     row['action'] == 'taxi' ? 'Taxiu' : kssWords(row['name']);
 
+String _shortcutLogo(Map<String, dynamic> row, WorkspaceAppDefinition? app) =>
+    '${row['icon_image'] ?? ''}'.isNotEmpty
+    ? '${row['icon_image']}'
+    : app?.iconImage ?? '';
+
 bool _shortcutComingSoon(Map<String, dynamic> row) => row['id'] == 'airport';
 
 Widget _comingSoonLabel() => Builder(
@@ -903,7 +882,13 @@ class _Shortcut extends StatelessWidget {
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: KssGlass.of(context).border),
                       ),
-                      child: Icon(icon, color: color, size: size * .43),
+                      child: _shortcutLogo(row, app).isNotEmpty
+                          ? KssLogoImage(
+                              _shortcutLogo(row, app),
+                              size: size,
+                              fallback: icon,
+                            )
+                          : Icon(icon, color: color, size: size * .43),
                     ),
                     const SizedBox(height: 7),
                     Text(
@@ -1290,10 +1275,10 @@ class KssAppIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(size * .25),
-    child: app.id == 'kss-taxi'
+    child: app.iconImage != null && app.iconImage!.isNotEmpty
+        ? KssLogoImage(app.iconImage!, size: size, fallback: app.icon)
+        : app.id == 'kss-taxi'
         ? _TaxiuIcon(size: size)
-        : app.iconImage != null && app.iconImage!.isNotEmpty
-        ? KssImage(app.iconImage!, width: size, height: size)
         : app.illustration != null
         ? KssIllustration(app.illustration!, size: size)
         : Container(
@@ -1472,12 +1457,14 @@ class KssPromotionalCarousel extends StatefulWidget {
   const KssPromotionalCarousel({
     super.key,
     this.showDefault = true,
+    this.hiddenApps = const {},
     required this.onOpen,
     required this.onAll,
   });
   final ValueChanged<String> onOpen;
   final VoidCallback onAll;
   final bool showDefault;
+  final Set<String> hiddenApps;
   @override
   State<KssPromotionalCarousel> createState() => _KssPromotionalCarouselState();
 }
@@ -1487,7 +1474,10 @@ class _KssPromotionalCarouselState extends State<KssPromotionalCarousel> {
   Timer? timer;
   int page = 0;
   int get defaultCount => widget.showDefault ? 1 : 0;
-  int get count => feed.ads.length + defaultCount;
+  List<KssAd> get ads => feed.ads
+      .where((ad) => !widget.hiddenApps.contains(kssAdApps[ad.app] ?? ad.app))
+      .toList();
+  int get count => ads.length + defaultCount;
   @override
   void initState() {
     super.initState();
@@ -1650,7 +1640,7 @@ class _KssPromotionalCarouselState extends State<KssPromotionalCarousel> {
                             ),
                           );
                         }
-                        final ad = feed.ads[i - defaultCount];
+                        final ad = ads[i - defaultCount];
                         return Material(
                           color: kssNavy,
                           child: InkWell(

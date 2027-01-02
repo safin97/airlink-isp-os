@@ -760,16 +760,7 @@ class MiniMap extends StatelessWidget {
           ),
           const Align(
             alignment: Alignment.bottomRight,
-            child: ColoredBox(
-              color: Colors.white,
-              child: Padding(
-                padding: EdgeInsets.all(4),
-                child: Text(
-                  '© OpenStreetMap',
-                  style: TextStyle(color: Colors.black, fontSize: 10),
-                ),
-              ),
-            ),
+            child: ZosMapAttribution(),
           ),
         ],
       ),
@@ -1735,16 +1726,7 @@ class _MiniLocationPickerState extends State<MiniLocationPicker> {
                 ),
               const Align(
                 alignment: Alignment.bottomRight,
-                child: ColoredBox(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(6, 4, 14, 10),
-                    child: Text(
-                      '© OpenStreetMap',
-                      style: TextStyle(color: Colors.black, fontSize: 10),
-                    ),
-                  ),
-                ),
+                child: ZosMapAttribution(),
               ),
             ],
           ),

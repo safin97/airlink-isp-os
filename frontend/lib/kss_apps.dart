@@ -1,7 +1,7 @@
+import 'kss_manager_panel.dart';
+import 'kss_image_upload.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -1224,7 +1224,7 @@ class _InsideAppsState extends State<_InsideApps> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(app.icon, size: 30, color: const Color(0xff182239)),
+                    KssAppIcon(app, size: 44),
                     const SizedBox(height: 10),
                     Text(
                       tr(app.title),
@@ -1524,29 +1524,6 @@ String _problem(Object error) => tr(
       : 'This could not be saved. Check the fields and try again.',
 );
 
-/// Uploads the photos the owner picks, at most [room] of them.
-Future<List<String>> _uploadPictures(ZosClient client, int room) async {
-  final files = await FilePicker.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-  );
-  final pictures = <String>[];
-  for (final file in files.take(room)) {
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in file.readAsByteStream()) {
-      bytes.add(chunk);
-      if (bytes.length > 8 * 1024 * 1024) {
-        throw const FormatException('Image too large');
-      }
-    }
-    final data = await client.upload('/zos/airlink/assets', [
-      (name: file.name, bytes: bytes.takeBytes()),
-    ]);
-    pictures.add('${data['image']}');
-  }
-  return pictures;
-}
-
 /// How many photos an item can have.
 const kssItemPhotos = 8;
 
@@ -1593,7 +1570,7 @@ String? kssOfferEnd(String raw) {
 
 /// Opens the place in the phone's map app.
 String kssMapLink(num lat, num lng) =>
-    'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
+    'https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=17/$lat/$lng';
 
 Widget _osmCredit(BuildContext context) => PositionedDirectional(
   end: 8,
@@ -2165,12 +2142,21 @@ class _KssAppsAdminState extends State<KssAppsAdmin> with LanguageRebuild {
                       ),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(
-                      kssIcons[app['icon']] ??
-                          known?.icon ??
-                          Icons.apps_rounded,
-                      color: const Color(0xff182239),
-                    ),
+                    child: '${app['icon_image'] ?? ''}'.isNotEmpty
+                        ? KssLogoImage(
+                            '${app['icon_image']}',
+                            size: 44,
+                            fallback:
+                                kssIcons[app['icon']] ??
+                                known?.icon ??
+                                Icons.apps_rounded,
+                          )
+                        : Icon(
+                            kssIcons[app['icon']] ??
+                                known?.icon ??
+                                Icons.apps_rounded,
+                            color: const Color(0xff182239),
+                          ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -2310,6 +2296,7 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
   late String mode = '${app['mode'] ?? 'items'}';
   String? error;
   bool saving = false;
+  bool uploadingArtwork = false;
   late String iconImage = '${app['icon_image'] ?? ''}',
       coverImage = '${app['cover_image'] ?? ''}';
   late int? illustration = (app['illustration'] as num?)?.toInt();
@@ -2354,9 +2341,17 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
   }
 
   Future<void> uploadArtwork(bool cover) async {
-    if (widget.client == null) return;
+    if (widget.client == null || uploadingArtwork || saving) return;
+    setState(() {
+      uploadingArtwork = true;
+      error = null;
+    });
     try {
-      final images = await _uploadPictures(widget.client!, 1);
+      final images = await uploadKssPictures(
+        widget.client!,
+        1,
+        endpoint: '/zos/kss/apps/assets',
+      );
       if (images.isNotEmpty && mounted) {
         setState(() {
           if (cover) {
@@ -2367,7 +2362,15 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = _problem(e));
+      if (mounted) {
+        setState(
+          () => error = tr(
+            'The image could not be uploaded. Use PNG, JPG or WebP up to 8 MB and try again.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => uploadingArtwork = false);
     }
   }
 
@@ -2429,7 +2432,7 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
   }
 
   Future<void> done() async {
-    if (saving) return;
+    if (saving || uploadingArtwork) return;
     if (widget.base == null && names['en']!.text.trim().isEmpty) {
       setState(() => error = tr('Write the English name.'));
       return;
@@ -2538,7 +2541,7 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
               key: const ValueKey('kss-app-done'),
-              onPressed: saving ? null : done,
+              onPressed: saving || uploadingArtwork ? null : done,
               child: Text(tr('Save')),
             ),
           ),
@@ -2563,6 +2566,88 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
                       ),
                     ),
                   ),
+                Text(
+                  tr(widget.section ? 'Section logo' : 'App logo'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  key: const ValueKey('kss-app-logo-controls'),
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (iconImage.isNotEmpty)
+                      KssLogoImage(
+                        iconImage,
+                        key: const ValueKey('kss-app-logo-preview'),
+                        size: 88,
+                        fallback:
+                            kssIcons[icon] ??
+                            widget.base?.icon ??
+                            Icons.apps_rounded,
+                      )
+                    else
+                      Container(
+                        width: 88,
+                        height: 88,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: preview),
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: widget.base?.logoAsset != null && icon.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Image.asset(
+                                  widget.base!.logoAsset!,
+                                  fit: BoxFit.contain,
+                                ),
+                              )
+                            : Icon(
+                                kssIcons[icon] ??
+                                    widget.base?.icon ??
+                                    Icons.apps_rounded,
+                                size: 40,
+                                color: kssNavy,
+                              ),
+                      ),
+                    if (widget.client != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('kss-app-upload-logo'),
+                        onPressed: saving || uploadingArtwork
+                            ? null
+                            : () => uploadArtwork(false),
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(
+                          tr(
+                            iconImage.isEmpty ? 'Upload logo' : 'Replace logo',
+                          ),
+                        ),
+                      ),
+                    if (iconImage.isNotEmpty)
+                      TextButton.icon(
+                        key: const ValueKey('kss-app-remove-logo'),
+                        onPressed: saving || uploadingArtwork
+                            ? null
+                            : () => setState(() => iconImage = ''),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(tr('Remove logo')),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr(
+                    'PNG, JPG or WebP up to 8 MB. Transparent logos are supported.',
+                  ),
+                ),
+                if (uploadingArtwork) ...[
+                  const SizedBox(height: 8),
+                  const LinearProgressIndicator(
+                    key: ValueKey('kss-app-artwork-uploading'),
+                  ),
+                ],
+                const SizedBox(height: 20),
                 if (widget.base != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -2660,11 +2745,6 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
                       spacing: 12,
                       runSpacing: 12,
                       children: [
-                        if (iconImage.isNotEmpty)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: KssImage(iconImage, width: 70, height: 70),
-                          ),
                         if (coverImage.isNotEmpty)
                           ClipRRect(
                             borderRadius: BorderRadius.circular(16),
@@ -2672,23 +2752,18 @@ class _KssAppEditorState extends State<KssAppEditor> with LanguageRebuild {
                           ),
                         if (widget.client != null)
                           OutlinedButton.icon(
-                            onPressed: () => uploadArtwork(false),
-                            icon: const Icon(Icons.upload),
-                            label: Text(tr('Upload icon')),
-                          ),
-                        if (widget.client != null)
-                          OutlinedButton.icon(
-                            onPressed: () => uploadArtwork(true),
+                            onPressed: saving || uploadingArtwork
+                                ? null
+                                : () => uploadArtwork(true),
                             icon: const Icon(Icons.wallpaper),
                             label: Text(tr('Upload cover')),
                           ),
-                        if (iconImage.isNotEmpty || coverImage.isNotEmpty)
+                        if (coverImage.isNotEmpty)
                           TextButton(
-                            onPressed: () => setState(() {
-                              iconImage = '';
-                              coverImage = '';
-                            }),
-                            child: Text(tr('Remove artwork')),
+                            onPressed: saving || uploadingArtwork
+                                ? null
+                                : () => setState(() => coverImage = ''),
+                            child: Text(tr('Remove cover')),
                           ),
                       ],
                     ),
@@ -3452,7 +3527,7 @@ class _KssItemEditorState extends State<KssItemEditor> with LanguageRebuild {
       error = null;
     });
     try {
-      final added = await _uploadPictures(
+      final added = await uploadKssPictures(
         widget.client,
         kssItemPhotos - images.length,
       );
@@ -4255,20 +4330,49 @@ class _KssAppsPageState extends State<KssAppsPage> with LanguageRebuild {
   Map<String, dynamic>? mine;
   bool failed = false;
   String? editError, editing;
+  Timer? panelRefresh;
+  bool loading = false;
 
   @override
   void initState() {
     super.initState();
     load();
+    panelRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mine?['owner'] == false &&
+          editing == null &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        load();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    panelRefresh?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
+    if (loading || !mounted) return;
+    loading = true;
     setState(() => failed = false);
     try {
       final data = await widget.client.call('/zos/kss/apps/mine');
-      if (mounted) setState(() => mine = _map(data));
+      if (mounted) {
+        setState(() {
+          mine = _map(data);
+          editError = null;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => failed = true);
+      if (mounted) {
+        setState(() {
+          failed = mine == null;
+          if (mine != null) editError = tr('The app list could not be loaded.');
+        });
+      }
+    } finally {
+      loading = false;
     }
   }
 
@@ -4412,12 +4516,7 @@ class _KssAppsPageState extends State<KssAppsPage> with LanguageRebuild {
         ],
       );
     }
-    return Stack(
-      children: [
-        Positioned.fill(child: managerApps(apps)),
-        orders,
-      ],
-    );
+    return managerApps(apps);
   }
 
   Widget managerApps(List<Map<String, dynamic>> apps) {
@@ -4425,208 +4524,196 @@ class _KssAppsPageState extends State<KssAppsPage> with LanguageRebuild {
     final sections = [
       for (final s in mine?['sections'] as List? ?? const []) _map(s),
     ];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                tr('My apps'),
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                tr(
-                  'Manage the apps assigned to you and their available items.',
+    return KssManagerDashboard(
+      client: widget.client,
+      apps: apps,
+      title: title,
+      error: editError,
+      busy: editing != null,
+      onRefresh: load,
+      toolbar: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (canCreate)
+            FilledButton.icon(
+              key: const ValueKey('kss-manager-add-app'),
+              onPressed: editing == null && sections.isNotEmpty
+                  ? () => addApp(sections)
+                  : null,
+              icon: const Icon(Icons.add),
+              label: Text(tr('Add app')),
+            ),
+          if (mine?['can_withdraw'] == true)
+            OutlinedButton.icon(
+              key: const ValueKey('kss-manager-withdrawals'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: Text(tr('Cash withdrawals'))),
+                    body: KssCashWithdrawals(client: widget.client),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (canCreate)
-                    FilledButton.icon(
-                      key: const ValueKey('kss-manager-add-app'),
-                      onPressed: editing == null && sections.isNotEmpty
-                          ? () => addApp(sections)
-                          : null,
-                      icon: const Icon(Icons.add),
-                      label: Text(tr('Add app')),
-                    ),
-                  if (mine?['can_withdraw'] == true)
-                    FilledButton.icon(
-                      key: const ValueKey('kss-manager-withdrawals'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(title: Text(tr('Cash withdrawals'))),
-                            body: KssCashWithdrawals(client: widget.client),
-                          ),
-                        ),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(tr('Cash withdrawals')),
+            ),
+          IconButton(
+            key: const ValueKey('kss-my-apps-refresh'),
+            tooltip: tr('Refresh'),
+            onPressed: editing == null ? load : null,
+            icon: const Icon(Icons.refresh),
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('kss-orders-office'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => KssOrdersOffice(
+                  client: widget.client,
+                  titles: {for (final app in apps) '${app['id']}': title(app)},
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: Text(tr('All assigned orders')),
+          ),
+          if (canCreate && sections.isEmpty)
+            Text(tr('Ask the owner to add a section first.')),
+        ],
+      ),
+      actions: (app, module) => [
+        if (module == 'shop')
+          OutlinedButton.icon(
+            key: ValueKey('kss-my-app-view-${app['id']}'),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              showDragHandle: true,
+              builder: (context) => SafeArea(
+                child: SizedBox(
+                  height: MediaQuery.sizeOf(context).height * .7,
+                  child: ListView(
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      KssLogoImage(
+                        '${app['icon_image'] ?? ''}',
+                        size: 72,
+                        fallback: Icons.storefront_rounded,
                       ),
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: Text(tr('Cash withdrawals')),
-                    ),
-                  IconButton(
-                    key: const ValueKey('kss-my-apps-refresh'),
-                    tooltip: tr('Refresh'),
-                    onPressed: editing == null ? load : null,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
-              ),
-              if (canCreate) ...[
-                Text(
-                  tr(
-                    sections.isEmpty
-                        ? 'Ask the owner to add a section first.'
-                        : 'Create an app in a section. You will manage it automatically.',
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              if (editError != null)
-                Text(
-                  editError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              if (editing != null) const LinearProgressIndicator(),
-              if (apps.isEmpty)
-                Text(
-                  tr(
-                    canCreate
-                        ? 'Create your first app or ask the owner to assign one.'
-                        : 'The owner has not given you an app yet.',
-                  ),
-                  key: const ValueKey('kss-my-apps-empty'),
-                ),
-              for (final app in apps)
-                Card(
-                  key: ValueKey('kss-my-app-${app['id']}'),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title(app),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (app['scope'] == 'items')
-                          Text(
-                            tr(
-                              'Add new items and edit the items assigned to you.',
+                      const SizedBox(height: 16),
+                      Text(
+                        title(app),
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      for (final key in [
+                        'description',
+                        'details',
+                        'address',
+                        'offer_text',
+                      ])
+                        if (_text(app[key]).isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(_text(app[key])),
+                          ),
+                      for (final key in ['phone', 'whatsapp', 'link'])
+                        if ('${app[key] ?? ''}'.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: SelectableText(
+                              '${tr(key == 'phone'
+                                  ? 'Phone'
+                                  : key == 'whatsapp'
+                                  ? 'WhatsApp'
+                                  : 'Link')}: ${app[key]}',
                             ),
                           ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (app['scope'] == 'app')
-                              OutlinedButton.icon(
-                                key: ValueKey('kss-my-app-edit-${app['id']}'),
-                                onPressed: editing == null
-                                    ? () => editApp(app)
-                                    : null,
-                                icon: const Icon(Icons.edit_outlined),
-                                label: Text(tr('Edit app')),
-                              ),
-                            if (app['scope'] == 'app')
-                              OutlinedButton.icon(
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => Scaffold(
-                                      appBar: AppBar(
-                                        title: Text(tr('Mini-app management')),
-                                      ),
-                                      body: KssServicesAdmin(
-                                        client: widget.client,
-                                        appId: '${app['id']}',
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.tune),
-                                label: Text(tr('Mini-app management')),
-                              ),
-                            if (app['mode'] == 'flights' &&
-                                app['scope'] == 'app')
-                              FilledButton.icon(
-                                key: ValueKey(
-                                  'kss-my-flight-orders-${app['id']}',
-                                ),
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => Scaffold(
-                                      appBar: AppBar(
-                                        title: Text(tr('Flight orders')),
-                                      ),
-                                      body: SingleChildScrollView(
-                                        padding: const EdgeInsets.all(16),
-                                        child: KssFlightsAdmin(
-                                          client: widget.client,
-                                          managerMode: true,
-                                          appId: '${app['id']}',
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.airplane_ticket_outlined,
-                                ),
-                                label: Text(tr('Flight orders')),
-                              ),
-                            if (app['mode'] == 'items') ...[
-                              FilledButton.icon(
-                                key: ValueKey(
-                                  'kss-my-app-add-item-${app['id']}',
-                                ),
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => KssItemsAdmin(
-                                      client: widget.client,
-                                      appId: '${app['id']}',
-                                      title: title(app),
-                                      addOnOpen: true,
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.add),
-                                label: Text(tr('Add item')),
-                              ),
-                              OutlinedButton.icon(
-                                key: ValueKey('kss-my-app-items-${app['id']}'),
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => KssItemsAdmin(
-                                      client: widget.client,
-                                      appId: '${app['id']}',
-                                      title: title(app),
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.inventory_2_outlined),
-                                label: Text(tr('Manage items')),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.storefront_outlined),
+            label: Text(tr('View shop')),
+          ),
+        if (module == 'shop' && app['scope'] == 'app')
+          OutlinedButton.icon(
+            key: ValueKey('kss-my-app-edit-${app['id']}'),
+            onPressed: editing == null ? () => editApp(app) : null,
+            icon: const Icon(Icons.edit_outlined),
+            label: Text(tr('Edit app')),
+          ),
+        if (module == 'services' && app['scope'] == 'app')
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(tr('Mini-app management'))),
+                  body: KssServicesAdmin(
+                    client: widget.client,
+                    appId: '${app['id']}',
+                  ),
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.tune),
+            label: Text(tr('Mini-app management')),
+          ),
+        if (module == 'flights' &&
+            app['mode'] == 'flights' &&
+            app['scope'] == 'app')
+          FilledButton.icon(
+            key: ValueKey('kss-my-flight-orders-${app['id']}'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(tr('Flight orders'))),
+                  body: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: KssFlightsAdmin(
+                      client: widget.client,
+                      managerMode: true,
+                      appId: '${app['id']}',
                     ),
                   ),
                 ),
-            ],
+              ),
+            ),
+            icon: const Icon(Icons.airplane_ticket_outlined),
+            label: Text(tr('Flight orders')),
           ),
-        ),
-      ),
+        if (module == 'items' && app['mode'] == 'items') ...[
+          FilledButton.icon(
+            key: ValueKey('kss-my-app-add-item-${app['id']}'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => KssItemsAdmin(
+                  client: widget.client,
+                  appId: '${app['id']}',
+                  title: title(app),
+                  addOnOpen: true,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.add),
+            label: Text(tr('Add item')),
+          ),
+          OutlinedButton.icon(
+            key: ValueKey('kss-my-app-items-${app['id']}'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => KssItemsAdmin(
+                  client: widget.client,
+                  appId: '${app['id']}',
+                  title: title(app),
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.inventory_2_outlined),
+            label: Text(tr('Manage items')),
+          ),
+        ],
+      ],
     );
   }
 }

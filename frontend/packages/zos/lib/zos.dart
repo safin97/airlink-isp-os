@@ -10,8 +10,11 @@ export 'src/appearance.dart';
 export 'src/accounts_page.dart' show AccountsPage;
 export 'src/bus_app.dart' show ZosBusApp;
 export 'src/bus_lines_page.dart' show BusLinesPage;
-export 'src/browser.dart' show MemoryStore, ZosStore, ZosFix, ZosGpsError, watchPosition;
+export 'src/browser.dart'
+    show MemoryStore, ZosStore, ZosFix, ZosGpsError, watchPosition;
 export 'src/client.dart';
+export 'src/whatsapp_signup.dart';
+export 'src/whatsapp_words.dart';
 export 'src/customer_ride_choice.dart' show CustomerRide;
 export 'src/customer_app.dart' show ZosCustomerApp, GoogleButtonBuilder;
 export 'src/driver_app.dart' show ZosDriverApp;
@@ -26,3 +29,9 @@ export 'src/stars.dart';
 export 'src/strings.dart' show ZosLanguage, ZosLanguageDelegate;
 export 'src/theme.dart';
 export 'src/zos_app.dart' show ZosApp, ZosPage;
+
+export 'src/transport_map.dart' show ZosMapsEndpoint;
+
+export 'src/place_picker.dart' show MapPlacePickerPage;
+
+export 'src/map_attribution.dart' show ZosMapAttribution;

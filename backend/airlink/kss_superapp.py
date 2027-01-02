@@ -11,17 +11,18 @@ from typing import Literal, Optional
 from urllib.parse import urlparse
 from uuid import uuid4
 from PIL import Image, UnidentifiedImageError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import Field, field_validator
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from pydantic import Field, StrictBool, field_validator
 from sqlalchemy import func, update, or_
 from sqlalchemy.exc import IntegrityError
 from .db import get_db
 from .models import (KssAudit, KssAppVisit, KssCustomerProfile, KssNotification,
                      KssOrder, KssFlightOrder, ZosCustomer, ZosOrder, ZosSession,
-                     ZosSetting, now)
+                     ZosSetting, ZosAdvertisementAsset, now)
 from .security import aware, verify_password, hasher
 from .zos import zos_customer, owner_only, customer_view, rate
-from .zos_advertisements import StrictInput, blank, localized
+from .zos_advertisements import StrictInput, blank, localized, upload_image
+from .kss_ads import IMAGE_PREFIX, uploaded_picture
 from .kss_apps import saved_apps, read, stage_setting
 
 router = APIRouter(prefix='/api/zos/kss/superapp', tags=['KSS super app'])
@@ -58,11 +59,14 @@ class Shortcut(StrictInput):
     # 'section' opens a KSS section page; app_id then holds the section id.
     action: Literal['app', 'taxi', 'bus', 'wallet', 'apps', 'section'] = 'app'
     illustration: int = Field(default=11, ge=0, le=11)
+    icon_image: str = Field(default='', max_length=80)
     _words = field_validator('name')(localized)
+    _image = field_validator('icon_image')(lambda cls, value: uploaded_picture(value))
 
 
 class ShellConfig(StrictInput):
     shortcuts: list[Shortcut] = Field(default_factory=list, max_length=60)
+    home_visibility: dict[str, StrictBool] = Field(default_factory=dict, max_length=1000)
     popular: list[str] = Field(default_factory=list, max_length=20)
     default_banner: bool = True
     use_popularity: bool = False
@@ -107,14 +111,18 @@ def defaults(db):
 
 
 def config(db):
-    return read(db, CONFIG_KEY, defaults(db))
+    data = read(db, CONFIG_KEY, defaults(db))
+    ids = {a['id'] for a in saved_apps(db)['apps']}
+    data['home_visibility'] = {key: value for key, value in data.get('home_visibility', {}).items() if key in ids}
+    return data
 
 
 @router.get('/config')
 def public_config(response: Response, db=Depends(get_db)):
     data = config(db)
     ids = {a['id'] for a in visible_apps(db)}
-    data['shortcuts'] = [s for s in data['shortcuts'] if not s['app_id'] or s['app_id'] in ids]
+    data['shortcuts'] = [s for s in data['shortcuts'] if
+                         (not s['app_id'] or s['app_id'] in ids) and data['home_visibility'].get(s['app_id']) is not False]
     response.headers['Cache-Control'] = 'no-store'
     if data.get('use_popularity'):
         popular = db.query(KssAppVisit.app_id, func.sum(KssAppVisit.count)).group_by(KssAppVisit.app_id).order_by(func.sum(KssAppVisit.count).desc()).limit(20).all()
@@ -127,12 +135,19 @@ def manage_config(ctx=Depends(owner_only), db=Depends(get_db)):
     return config(db)
 
 
+@router.post('/assets', status_code=201)
+async def upload_shortcut_logo(files: list[UploadFile] = File(...), ctx=Depends(owner_only), db=Depends(get_db)):
+    return await upload_image(files=files, ctx=ctx, db=db)
+
+
 @router.put('/manage')
 def save_config(data: ShellConfig, ctx=Depends(owner_only), db=Depends(get_db)):
     current = config(db)
     if current['version'] != data.version:
         raise HTTPException(409, 'Settings changed. Reload before saving.')
     ids = {a['id'] for a in saved_apps(db)['apps']}
+    if not set(data.home_visibility) <= ids:
+        raise HTTPException(422, 'Choose existing sections and apps for the home screen.')
     if len({s.id for s in data.shortcuts}) != len(data.shortcuts) or any(s.app_id and s.app_id not in ids for s in data.shortcuts):
         raise HTTPException(422, 'Choose unique shortcuts and existing applications.')
     if any(s.action in ('app', 'taxi', 'bus') and not s.app_id for s in data.shortcuts):
@@ -146,6 +161,16 @@ def save_config(data: ShellConfig, ctx=Depends(owner_only), db=Depends(get_db)):
         raise HTTPException(422, 'Choose existing shortcuts and at least one language.')
     row = db.get(ZosSetting, CONFIG_KEY)
     result = {**data.model_dump(mode='json'), 'version': data.version + 1}
+    previous = {s['id']: s for s in current['shortcuts']}
+    for shortcut, output in zip(data.shortcuts, result['shortcuts']):
+        # Older owner editors omit this new field. Explicit empty text removes it.
+        if 'icon_image' not in shortcut.model_fields_set:
+            output['icon_image'] = previous.get(shortcut.id, {}).get('icon_image', '')
+        picture = output['icon_image']
+        if picture and not db.get(ZosAdvertisementAsset, picture[len(IMAGE_PREFIX):]):
+            raise HTTPException(422, 'The product image is no longer available. Upload it again.')
+    if 'home_visibility' not in data.model_fields_set:
+        result['home_visibility'] = current['home_visibility']
     stage_setting(db, CONFIG_KEY, row.value if row else None, result)
     audit(db, ctx.staff.id, 'shell.publish', detail={'version': result['version']})
     try:
@@ -194,13 +219,17 @@ def me(customer=Depends(zos_customer), db=Depends(get_db)):
 @router.put('/preferences')
 def preferences(data: Preferences, customer=Depends(zos_customer), db=Depends(get_db)):
     row = profile(db, customer)
+    existing_shortcuts = (row.preferences or {}).get('shortcuts', [])
+    if 'shortcuts' in data.model_fields_set and data.shortcuts != existing_shortcuts:
+        raise HTTPException(403, 'Only the owner can customize the home screen.')
     ids = {a['id'] for a in visible_apps(db)}
     if 'zos' in ids:
         ids.add('kss-taxi')
-    shortcuts = {s['id'] for s in config(db)['shortcuts']}
-    if not set(data.favorites) <= ids or not set(data.shortcuts) <= shortcuts:
+    if not set(data.favorites) <= ids:
         raise HTTPException(422, 'An application is no longer available. Refresh the catalog.')
-    changed = db.execute(update(KssCustomerProfile).where(KssCustomerProfile.customer_id == customer.id, KssCustomerProfile.version == data.version).values(preferences=data.model_dump(exclude={'version'}), version=data.version + 1)).rowcount
+    # Retain legacy values for older clients, but Home now follows owner config.
+    values = {**data.model_dump(exclude={'version', 'shortcuts'}), 'shortcuts': existing_shortcuts}
+    changed = db.execute(update(KssCustomerProfile).where(KssCustomerProfile.customer_id == customer.id, KssCustomerProfile.version == data.version).values(preferences=values, version=data.version + 1)).rowcount
     if changed != 1:
         db.rollback()
         raise HTTPException(409, 'Preferences changed on another device. Refresh and try again.')

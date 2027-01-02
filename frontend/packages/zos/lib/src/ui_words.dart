@@ -1,5 +1,13 @@
 // English UI copy → Kurdish Badini, Arabic. Stored data stays unchanged.
 const zosUiWords = <String, List<String>>{
+  "Use this location": ["ئەڤ جهە بکاربینە", "استخدام هذا الموقع"],
+  "Enter an address": ["ناڤونیشانەکی بنڤیسە", "أدخل عنواناً"],
+  "No details are available for this place. Choose another result.": [
+    "زانیاری بۆ ڤی جهی بەردەست نینن. ئەنجامەکێ دی هەلبژێرە.",
+    "لا تتوفر تفاصيل لهذا المكان. اختر نتيجة أخرى.",
+  ],
+  "Loading map…": ["نەخشە دهێتە بارکرن…", "جارٍ تحميل الخريطة…"],
+  "Data sources": ["ژێدەرێن داتایان", "مصادر البيانات"],
   "My vehicle": ["ترۆمبێلا من", "مركبتي"],
   "2D preview": ["پێشبینینا دوو ڕەهەندی", "معاينة ثنائية الأبعاد"],
   "Your fleet’s vehicles, colors and map appearance": [

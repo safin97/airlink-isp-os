@@ -489,6 +489,10 @@ class ZosStaffAccount {
     this.mustChangePassword = false,
     this.busId,
     this.kssApps = false,
+    this.phone = '',
+    this.phoneVerificationRequired = false,
+    this.phoneVerified = false,
+    this.needsPhoneVerification = false,
   });
 
   final String id;
@@ -506,6 +510,8 @@ class ZosStaffAccount {
 
   /// The owner gave this account a KSS app or item to edit.
   final bool kssApps;
+  final String phone;
+  final bool phoneVerificationRequired, phoneVerified, needsPhoneVerification;
 
   bool get owner => role == 'owner';
   bool get busDriver => role == 'bus_driver';
@@ -526,6 +532,10 @@ class ZosStaffAccount {
       status: '${json['status'] ?? 'active'}',
       mustChangePassword: json['must_change_password'] == true,
       kssApps: json['kss_apps'] == true,
+      phone: '${json['phone'] ?? ''}',
+      phoneVerificationRequired: json['phone_verification_required'] == true,
+      phoneVerified: json['phone_verified'] == true,
+      needsPhoneVerification: json['needs_phone_verification'] == true,
     );
   }
 }

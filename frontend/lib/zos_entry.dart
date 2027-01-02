@@ -9,6 +9,7 @@ import 'app_workspace.dart';
 import 'app_language.dart';
 import 'kss_ads.dart';
 import 'kss_apps.dart';
+import 'kss_splash.dart';
 
 /// KSS is the project that contains Transport and the other service apps.
 /// It has its own addresses and sign-ins,
@@ -41,6 +42,18 @@ ZosPart? zosPartFor(Uri uri) {
     '/zos/bus' => ZosPart.bus,
     _ => null,
   };
+}
+
+/// [app] for this address, opening with the five-second KSS ad
+/// (kss_splash.dart) on the KSS home and customer pages.
+/// The KSS office (/KSS/manage, /KSS/office) and the TV screen skip it.
+Widget? withKssOpeningAd(Uri uri, Widget? app) {
+  if (app is! KssWorkspace) return app;
+  final path = uri.path.toLowerCase().replaceFirst(RegExp(r'/+$'), '');
+  if (path.endsWith('/manage') || path.endsWith('/office')) return app;
+  final preview = kssSplashPreview(uri);
+  if (preview == 0) return const KssSplashGallery();
+  return KssSplashGate(design: preview ?? kssSplashDesign, child: app);
 }
 
 /// The KSS app for this address, or null to open AirLink OS.
@@ -194,7 +207,7 @@ class _ZosWebAppState extends State<ZosWebApp> {
     valueListenable: appLanguage,
     builder: (context, language, _) {
       final zosLanguage = ZosLanguage.fromCode(language.code);
-      final content = switch (widget.part) {
+      final page = switch (widget.part) {
         ZosPart.office => ZosOffice(
           client: client,
           language: zosLanguage,
@@ -237,11 +250,14 @@ class _ZosWebAppState extends State<ZosWebApp> {
           onLanguageChanged: pick,
         ),
       };
+      final content = ZosMapsEndpoint(base: client.base, child: page);
       if (widget.embedded) return content;
       return ValueListenableBuilder<Brightness>(
         valueListenable: zosAppearance,
         builder: (context, brightness, _) => MaterialApp(
           theme: zosTheme(brightness),
+          builder: (_, child) =>
+              ZosMapsEndpoint(base: client.base, child: child!),
           title: widget.part == ZosPart.admin
               ? '${tr('Admin panel')} · KSS'
               : '${tr('Transport')} · KSS',

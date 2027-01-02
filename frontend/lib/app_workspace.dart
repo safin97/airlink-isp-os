@@ -5,6 +5,7 @@ import 'package:zos/zos.dart'
         ZosLanguage,
         ZosLanguageDelegate,
         ZosLanguageControls,
+        ZosMapsEndpoint,
         ZosAppearanceHost,
         ZosAppearanceToggle,
         zosAppearance,
@@ -14,6 +15,7 @@ import 'kss_design.dart';
 import 'kss_mini_host.dart';
 
 import 'app_language.dart';
+import 'api.dart';
 import 'workspace_theme.dart';
 import 'zos_help_center.dart';
 
@@ -680,6 +682,7 @@ class _AppWorkspaceState extends State<AppWorkspace> {
         valueListenable: zosAppearance,
         builder: (context, brightness, _) => MaterialApp.router(
           routerConfig: routerConfig,
+          builder: (_, child) => ZosMapsEndpoint(base: Api.base, child: child!),
           title: managing
               ? '${tr('KSS management')} · ${widget.title}'
               : active == null
@@ -1393,7 +1396,11 @@ class _AppTileState extends State<_AppTile> {
                           ],
                         ),
                         child: app.iconImage?.isNotEmpty == true
-                            ? KssImage(app.iconImage!)
+                            ? KssLogoImage(
+                                app.iconImage!,
+                                size: widget.compact ? 68 : 88,
+                                fallback: app.icon,
+                              )
                             : app.illustration != null
                             ? KssIllustration(
                                 app.illustration!,
@@ -1476,7 +1483,11 @@ class _AppTileState extends State<_AppTile> {
       borderRadius: BorderRadius.circular(size * .29),
     ),
     child: widget.app.iconImage?.isNotEmpty == true
-        ? KssImage(widget.app.iconImage!)
+        ? KssLogoImage(
+            widget.app.iconImage!,
+            size: size,
+            fallback: widget.app.icon,
+          )
         : widget.app.illustration != null
         ? KssIllustration(widget.app.illustration!, size: size)
         : widget.app.logoAsset != null

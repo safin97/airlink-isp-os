@@ -6,6 +6,7 @@ items without their own managers, the app's managers. The KSS owner sees every o
 read again from the saved items, so a page cannot change them. Payment is agreed between the two
 (cash on delivery or at the shop); nothing is paid in the app.
 """
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -54,6 +55,26 @@ class NoteInput(StrictInput):
     note: str = Field(default='', max_length=1000)
 
 
+class AcceptInput(NoteInput):
+    preparation_minutes: Optional[int] = Field(default=None, strict=True, ge=1, le=1440)
+
+
+class PreparationInput(NoteInput):
+    preparation_minutes: int = Field(strict=True, ge=1, le=1440)
+    expected_ready_at: Optional[datetime] = None
+
+    @field_validator('expected_ready_at')
+    @classmethod
+    def timezone_required(cls, value):
+        if value is not None and value.tzinfo is None:
+            raise ValueError('The previous ready time must include its time zone.')
+        return value
+
+
+def preparation(minutes, at):
+    return {'minutes': minutes, 'ready_at': (at + timedelta(minutes=minutes)).isoformat()}
+
+
 def price_of(item):
     """What the customer pays for one: the offer price while the offer lasts."""
     item = current_offer(item)
@@ -83,6 +104,7 @@ def order_view(db, row, side):
             contact['courier'] = {'name':driver.name,'phone':driver.phone,'plate':driver.plate,
                 'lat':driver.lat if fresh else None,'lng':driver.lng if fresh else None,'located_at':driver.located_at}
     return {'id': row.id, 'app_id': row.app_id, 'status': row.status, 'lines': row.lines,
+            'preparation': contact.get('preparation'), 'server_time': now().isoformat(),
             'wallet_paid': bool(payment is not None and not refunded),
             'total_iqd': row.total_iqd, 'contact': contact, 'note': row.note,
             'unread': max(unread, 0), 'created_at': row.created_at.isoformat(),
@@ -231,17 +253,22 @@ def visible(db, ctx, order_id):
 
 
 @router.get('/manage')
-def office_orders(ctx=Depends(office), db=Depends(get_db)):
+def office_orders(app_id: Optional[str] = None, ctx=Depends(office), db=Depends(get_db)):
     staff = ctx.staff
-    query = select(KssOrder).order_by(KssOrder.created_at.desc()).limit(500)
-    if staff.role == 'manager':
-        apps = runs_apps(db, staff)
-        rows = [r for r in db.scalars(query).all() if r.app_id in apps or staff.id in (r.managers or [])]
-    elif staff.role == 'owner':
-        rows = db.scalars(query).all()
-    else:
-        rows = []
-    views = [order_view(db, r, 'office') for r in rows[:200]]
+    query = select(KssOrder).order_by(KssOrder.created_at.desc(), KssOrder.id.desc())
+    if app_id is not None:
+        query = query.where(KssOrder.app_id == app_id)
+    apps = set(runs_apps(db, staff)) if staff.role == 'manager' else set()
+    rows = []
+    if staff.role in ('owner', 'manager'):
+        # Apply assignment filtering before the display limit. Busy unrelated
+        # shops must never push a manager's incoming orders out of the inbox.
+        for row in db.scalars(query.execution_options(yield_per=100)):
+            if staff.role == 'owner' or row.app_id in apps or staff.id in (row.managers or []):
+                rows.append(row)
+                if len(rows) == 200:
+                    break
+    views = [order_view(db, r, 'office') for r in rows]
     return {'orders': views,
             'waiting': sum(1 for v in views if v['status'] == 'new' or v['unread'])}
 
@@ -269,7 +296,12 @@ def answer(db, ctx, order_id, data, allowed, status):
     if status == 'refused':
         statement = statement.where(~select(KssWalletTransaction.id).where(
             KssWalletTransaction.order_reference == 'order:' + row.id).exists())
-    if db.execute(statement.values(status=status, updated_at=now())).rowcount != 1:
+    at = now()
+    changes = {'status': status, 'updated_at': at}
+    if status == 'accepted' and data.preparation_minutes is not None:
+        changes['contact'] = {**row.contact, 'preparation': preparation(data.preparation_minutes, at)}
+        statement = statement.where(KssOrder.updated_at == row.updated_at)
+    if db.execute(statement.values(**changes)).rowcount != 1:
         db.rollback()
         raise HTTPException(409, 'The order changed or was paid. Refresh before continuing.')
     db.refresh(row)
@@ -280,8 +312,33 @@ def answer(db, ctx, order_id, data, allowed, status):
 
 
 @router.post('/manage/{order_id}/accept')
-def accept(order_id: str, data: NoteInput, ctx=Depends(office), db=Depends(get_db)):
+def accept(order_id: str, data: AcceptInput, ctx=Depends(office), db=Depends(get_db)):
     return answer(db, ctx, order_id, data, ('new',), 'accepted')
+
+
+def update_contact(db, row, contact):
+    changed = db.execute(update(KssOrder).where(
+        KssOrder.id == row.id, KssOrder.status == 'accepted', KssOrder.updated_at == row.updated_at,
+    ).values(contact=contact, updated_at=now())).rowcount
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(409, 'This order changed. Refresh and try again.')
+    db.refresh(row)
+
+
+@router.post('/manage/{order_id}/preparation')
+def set_preparation(order_id: str, data: PreparationInput, ctx=Depends(office), db=Depends(get_db)):
+    row = visible(db, ctx, order_id)
+    if row.status != 'accepted':
+        raise HTTPException(409, 'Accept the order before setting its preparation time.')
+    current = (row.contact.get('preparation') or {}).get('ready_at')
+    if (datetime.fromisoformat(current) if current else None) != data.expected_ready_at:
+        raise HTTPException(409, 'The preparation time changed. Refresh and try again.')
+    update_contact(db, row, {**row.contact, 'preparation': preparation(data.preparation_minutes, now())})
+    if data.note.strip():
+        add_message(db, row, 'office', data.note.strip(), ctx.staff.id)
+    db.commit()
+    return with_messages(db, row, 'office')
 
 
 @router.post('/manage/{order_id}/refuse')
@@ -307,6 +364,6 @@ def assign_courier(order_id:str,data:FulfillmentInput,ctx=Depends(office),db=Dep
         raise HTTPException(409,'Accept the order before assigning a courier.')
     driver=db.get(ZosDriver,data.driver_id)
     if not driver or driver.status!='active':raise HTTPException(422,'Choose an active courier driver.')
-    row.contact={**row.contact,'driver_id':driver.id,'estimated_minutes':data.estimated_minutes,'assigned_at':now().isoformat()}
-    row.updated_at=now();db.commit()
+    update_contact(db, row, {**row.contact,'driver_id':driver.id,'estimated_minutes':data.estimated_minutes,'assigned_at':now().isoformat()})
+    db.commit()
     return with_messages(db,row,'office')

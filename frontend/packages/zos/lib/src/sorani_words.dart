@@ -1,4 +1,10 @@
 const zosSoraniWords = <String, String>{
+  "Use this location": "ئەم شوێنە بەکاربهێنە",
+  "Enter an address": "ناونیشانێک بنووسە",
+  "No details are available for this place. Choose another result.":
+      "زانیاری بۆ ئەم شوێنە بەردەست نییە. ئەنجامێکی تر هەڵبژێرە.",
+  "Loading map…": "نەخشە بار دەکرێت…",
+  "Data sources": "سەرچاوەکانی داتا",
   'permission_wallet_withdrawals': 'ئەنجامدانی ڕاکێشانی پارە',
   "taxiuWhereTo": "بۆ کوێ؟",
   "taxiuChoosePickup": "شوێنی وەرگرتن هەڵبژێرە",

@@ -1,3 +1,8 @@
+import 'kss_manager_panel.dart';
+import 'kss_shortcut_editor.dart';
+import 'kss_map_connection.dart';
+import 'kss_whatsapp_settings.dart';
+import 'kss_home_visibility.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -56,6 +61,16 @@ class _KssOwnerDashboardState extends State<KssOwnerDashboard> {
   Widget build(BuildContext context) {
     final sections = <({String title, IconData icon, WidgetBuilder builder})>[
       (
+        title: 'Twilio WhatsApp & SMS',
+        icon: Icons.chat_outlined,
+        builder: (_) => KssWhatsAppSettings(client: widget.client),
+      ),
+      (
+        title: 'Maps & location',
+        icon: Icons.map_outlined,
+        builder: (_) => KssMapConnection(client: widget.client),
+      ),
+      (
         title: 'Applications & sectors',
         icon: Icons.apps_rounded,
         builder: widget.catalogBuilder,
@@ -69,6 +84,11 @@ class _KssOwnerDashboardState extends State<KssOwnerDashboard> {
         title: 'Customers',
         icon: Icons.people_outline,
         builder: (_) => KssCustomerAdmin(client: widget.client),
+      ),
+      (
+        title: 'Manager panels',
+        icon: Icons.space_dashboard_outlined,
+        builder: (_) => KssManagerPanelSettings(client: widget.client),
       ),
       (
         title: 'Managers & permissions',
@@ -237,6 +257,9 @@ class _KssOwnerDashboardState extends State<KssOwnerDashboard> {
               children: [
                 for (final item in sections)
                   KssCard(
+                    key: item.title == 'Twilio WhatsApp & SMS'
+                        ? const ValueKey('kss-owner-twilio')
+                        : null,
                     padding: const EdgeInsets.all(12),
                     onTap: () => open(item.title, item.builder),
                     child: Column(
@@ -297,6 +320,7 @@ class _KssShellSettingsState extends State<KssShellSettings> {
         setState(() {
           config = kssMap(data);
           apps = kssRows(catalog['apps']);
+          error = null;
         });
       }
     } catch (e) {
@@ -306,7 +330,10 @@ class _KssShellSettingsState extends State<KssShellSettings> {
 
   Future<void> save() async {
     if (config == null || busy) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       final data = await widget.client.call(
         '/zos/kss/superapp/manage',
@@ -315,10 +342,7 @@ class _KssShellSettingsState extends State<KssShellSettings> {
       );
       if (mounted) {
         setState(() => config = kssMap(data));
-        kssError(
-          context,
-          tr('Published. Customer devices refresh automatically.'),
-        );
+        kssError(context, tr('Saved. Customer devices refresh automatically.'));
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -330,165 +354,14 @@ class _KssShellSettingsState extends State<KssShellSettings> {
   Future<void> edit([int? index]) async {
     final rows = kssRows(config!['shortcuts']);
     final old = index == null ? <String, dynamic>{} : rows[index];
-    final names = {
-      for (final code in ['en', 'ku', 'ckb', 'ar'])
-        code: TextEditingController(text: '${kssMap(old['name'])[code] ?? ''}'),
-    };
-    String action = '${old['action'] ?? 'app'}', app = '${old['app_id'] ?? ''}';
-    int illustration = (old['illustration'] as num?)?.toInt() ?? 11;
-    String? problem;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, set) => AlertDialog(
-          title: Text(tr(index == null ? 'Add shortcut' : 'Edit shortcut')),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final entry in names.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: TextField(
-                        controller: entry.value,
-                        decoration: InputDecoration(
-                          labelText:
-                              '${tr('Name')} · ${offerLanguages[entry.key]}',
-                        ),
-                      ),
-                    ),
-                  DropdownButtonFormField<String>(
-                    initialValue: action,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: tr('Action')),
-                    items: [
-                      for (final a in [
-                        'app',
-                        'section',
-                        'taxi',
-                        'bus',
-                        'wallet',
-                        'apps',
-                      ])
-                        DropdownMenuItem(
-                          value: a,
-                          child: Text(
-                            tr(
-                              {
-                                'app': 'Application',
-                                'section': 'Section',
-                                'taxi': 'Taxi',
-                                'bus': 'Bus',
-                                'wallet': 'Wallet',
-                                'apps': 'All apps',
-                              }[a]!,
-                            ),
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => set(() {
-                      action = v!;
-                      if (action == 'taxi' || action == 'bus') app = 'zos';
-                      if (['wallet', 'apps', 'section'].contains(action)) {
-                        app = '';
-                      }
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  if (action == 'app' || action == 'section')
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('shortcut-target-$action'),
-                      initialValue: app.isEmpty ? null : app,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: tr(
-                          action == 'section' ? 'Section' : 'Application',
-                        ),
-                      ),
-                      items: [
-                        for (final a in apps.where(
-                          (a) =>
-                              (a['mode'] == 'section') == (action == 'section'),
-                        ))
-                          DropdownMenuItem(
-                            value: '${a['id']}',
-                            child: Text(
-                              kssWords(a['name']).isEmpty
-                                  ? '${a['id']}'
-                                  : kssWords(a['name']),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => set(() => app = v!),
-                    ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < 12; i++)
-                        InkWell(
-                          onTap: () => set(() => illustration = i),
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: illustration == i
-                                    ? kssBlue
-                                    : Colors.transparent,
-                                width: 2,
-                              ),
-                              borderRadius: BorderRadius.circular(17),
-                            ),
-                            child: KssIllustration(i, size: 51),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (problem != null) Text(problem!),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(tr('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (names['en']!.text.trim().isEmpty ||
-                    (action == 'app' || action == 'section') && app.isEmpty) {
-                  set(
-                    () =>
-                        problem = tr('Write a name and choose an application.'),
-                  );
-                  return;
-                }
-                Navigator.pop(context, {
-                  'id':
-                      old['id'] ??
-                      'shortcut-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
-                  'name': {
-                    for (final e in names.entries) e.key: e.value.text.trim(),
-                  },
-                  'app_id': app,
-                  'action': action,
-                  'illustration': illustration,
-                });
-              },
-              child: Text(tr('Save')),
-            ),
-          ],
-        ),
+      builder: (_) => KssShortcutEditor(
+        client: widget.client,
+        apps: apps,
+        shortcut: index == null ? null : old,
       ),
     );
-    for (final c in names.values) {
-      c.dispose();
-    }
     if (result == null || !mounted) return;
     setState(() {
       if (index == null) {
@@ -516,7 +389,8 @@ class _KssShellSettingsState extends State<KssShellSettings> {
         FilledButton.icon(
           onPressed: busy ? null : save,
           icon: const Icon(Icons.publish),
-          label: Text(tr('Publish')),
+          key: const ValueKey('save-home-layout'),
+          label: Text(tr('Save')),
         ),
       ],
       children: [
@@ -526,6 +400,13 @@ class _KssShellSettingsState extends State<KssShellSettings> {
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         if (busy) const LinearProgressIndicator(),
+        KssHomeVisibility(
+          apps: apps,
+          config: cfg,
+          busy: busy,
+          onChanged: (value) => setState(() => cfg['home_visibility'] = value),
+        ),
+        const SizedBox(height: 18),
         KssCard(
           child: Column(
             children: [
@@ -613,16 +494,18 @@ class _KssShellSettingsState extends State<KssShellSettings> {
             ),
           ),
         const SizedBox(height: 12),
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
           children: [
-            Expanded(
-              child: Text(
-                tr('Home shortcuts'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+            Text(
+              tr('Home shortcuts'),
+              style: Theme.of(context).textTheme.titleLarge,
             ),
             TextButton.icon(
-              onPressed: () => edit(),
+              key: const ValueKey('add-home-shortcut'),
+              onPressed: busy ? null : () => edit(),
               icon: const Icon(Icons.add),
               label: Text(tr('Add shortcut')),
             ),
@@ -656,10 +539,13 @@ class _KssShellSettingsState extends State<KssShellSettings> {
                         child: Icon(Icons.drag_indicator),
                       ),
                     ),
-                    KssIllustration(
-                      (row['illustration'] as num).toInt(),
-                      size: 44,
-                    ),
+                    if ('${row['icon_image'] ?? ''}'.isNotEmpty)
+                      KssLogoImage('${row['icon_image']}', size: 44)
+                    else
+                      KssIllustration(
+                        (row['illustration'] as num?)?.toInt() ?? 11,
+                        size: 44,
+                      ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -686,7 +572,8 @@ class _KssShellSettingsState extends State<KssShellSettings> {
                     ),
                     IconButton(
                       tooltip: tr('Edit'),
-                      onPressed: () => edit(index),
+                      key: ValueKey('edit-home-shortcut-${row['id']}'),
+                      onPressed: busy ? null : () => edit(index),
                       icon: const Icon(Icons.edit_outlined),
                     ),
                     IconButton(

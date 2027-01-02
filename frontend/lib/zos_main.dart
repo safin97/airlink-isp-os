@@ -23,7 +23,7 @@ Future<void> main() async {
   }
   if (part == ZosPart.customer) {
     if (kIsWeb) usePathUrlStrategy();
-    runApp(zosCustomerWorkspace(store: store));
+    runApp(withKssOpeningAd(Uri.base, zosCustomerWorkspace(store: store))!);
   } else {
     runApp(ZosWebApp(part: part, store: store));
   }

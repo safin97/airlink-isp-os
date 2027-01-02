@@ -130,6 +130,12 @@ app.include_router(kss_ads.router)
 app.include_router(kss_apps.router)
 app.include_router(kss_flights.router)
 app.include_router(kss_orders.router)
+from . import kss_maps
+app.include_router(kss_maps.router)
+from . import kss_whatsapp
+app.include_router(kss_whatsapp.router)
+from . import kss_manager_phone
+app.include_router(kss_manager_phone.router)
 from . import kss_superapp, kss_wallet, kss_services, kss_taxi, kss_internet, kss_bus
 app.include_router(kss_superapp.router)
 app.include_router(kss_wallet.router)

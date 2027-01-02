@@ -12,3 +12,8 @@
 [data-theme=night] .maplibregl-ctrl-icon{filter:invert(1)}
 [data-theme=night] .maplibregl-ctrl-attrib a{color:#d2dfec}
 .vehicle b{color:#18212b}
+
+/* Attribution is always visible, outside vehicle controls. */
+#map-credit:not([hidden]){position:absolute;bottom:0;right:0;display:flex;background:white;color:#222;font-size:12px;min-height:28px;z-index:5;padding:5px 8px;border-radius:6px 0 0 0}
+#copyright{color:#223349;text-decoration:underline}
+body:has(#map-credit:not([hidden])) #tools{bottom:40px}

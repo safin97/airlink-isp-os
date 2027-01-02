@@ -1,1 +1,1 @@
-{"name":"zos-vehicle-renderer","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test motion.test.mjs"},"dependencies":{"three":"0.188.0","maplibre-gl":"6.23.1"},"devDependencies":{"esbuild":"0.28.2"}}
+{"name":"zos-vehicle-renderer","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test motion.test.mjs osm_maps.test.mjs"},"dependencies":{"three":"0.188.0","maplibre-gl":"6.23.1"},"devDependencies":{"esbuild":"0.28.2"}}

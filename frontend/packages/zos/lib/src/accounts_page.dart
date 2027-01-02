@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'frame.dart';
 import 'live_feed.dart';
 import 'models.dart';
+import 'manager_phone_words.dart';
 import 'office.dart' show passwordProblem, usernameProblem;
 import 'strings.dart';
 import 'theme.dart';
@@ -27,6 +28,7 @@ class _AccountsPageState extends State<AccountsPage> {
   List<ZosStaffAccount> staff = [];
   List<ZosDriverAccount> drivers = [];
   List<ZosBusInfo> buses = [];
+  List<String> phoneChannels = [];
   bool loaded = false;
   Object? error;
   final working = <String>{};
@@ -52,6 +54,9 @@ class _AccountsPageState extends State<AccountsPage> {
       final driverRows = driverData is Map ? driverData['drivers'] : null;
       if (!mounted) return;
       setState(() {
+        phoneChannels = data is Map && data['manager_phone_channels'] is List
+            ? List<String>.from(data['manager_phone_channels'])
+            : [];
         buses = [
           for (final row in busRows is List ? busRows : const [])
             if (ZosBusInfo.fromJson(row) case final bus?) bus,
@@ -172,6 +177,30 @@ class _AccountsPageState extends State<AccountsPage> {
     if (mounted) setState(() => working.remove(account.id));
   }
 
+  Future<void> updatePhone(ZosStaffAccount account) async {
+    final result = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) =>
+          _ManagerPhoneDialog(account: account, channels: phoneChannels),
+    );
+    if (result == null || !mounted) return;
+    setState(() => working.add(account.id));
+    try {
+      await widget.call(
+        '/zos/staff/${account.id}/phone',
+        method: 'PUT',
+        body: result,
+      );
+      if (mounted) say(context.zos('accessSaved'));
+    } catch (e) {
+      if (mounted) {
+        say(managerPhoneText(ZosLocale.of(context), zosReason(context, e)));
+      }
+    }
+    await read();
+    if (mounted) setState(() => working.remove(account.id));
+  }
+
   @override
   Widget build(BuildContext context) {
     final origin = widget.origin ?? Uri.base;
@@ -246,7 +275,13 @@ class _AccountsPageState extends State<AccountsPage> {
       const SizedBox(height: 28),
       _MailSettings(call: widget.call),
     ];
-    final form = _MakeStaffForm(call: widget.call, onMade: read, buses: buses);
+    final form = _MakeStaffForm(
+      call: widget.call,
+      onMade: read,
+      buses: buses,
+      phoneChannels: phoneChannels,
+      ready: loaded,
+    );
     return LayoutBuilder(
       builder: (context, size) {
         if (size.maxWidth >= 1050) {
@@ -369,6 +404,18 @@ class _AccountsPageState extends State<AccountsPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(given),
+                if (account.phone.isNotEmpty)
+                  Text(account.phone, textDirection: TextDirection.ltr),
+                if (account.needsPhoneVerification || account.phoneVerified)
+                  Text(
+                    managerPhoneText(
+                      ZosLocale.of(context),
+                      account.needsPhoneVerification
+                          ? 'Awaiting phone activation'
+                          : 'Phone verified',
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 if (account.status != 'active')
                   Text(
                     context.zos('accountStopped'),
@@ -383,6 +430,13 @@ class _AccountsPageState extends State<AccountsPage> {
             ),
           ),
           if (!account.owner) ...[
+            if (account.role == 'manager')
+              _small(
+                'zos-staff-phone-${account.username}',
+                managerPhoneText(ZosLocale.of(context), 'Update phone'),
+                busy ? null : () => updatePhone(account),
+                icon: Icons.phone_outlined,
+              ),
             _small(
               'zos-staff-access-${account.username}',
               context.zos('access'),
@@ -603,15 +657,113 @@ class _ResetDialogState extends State<_ResetDialog> {
   );
 }
 
+class _ManagerPhoneDialog extends StatefulWidget {
+  const _ManagerPhoneDialog({required this.account, required this.channels});
+  final ZosStaffAccount account;
+  final List<String> channels;
+  @override
+  State<_ManagerPhoneDialog> createState() => _ManagerPhoneDialogState();
+}
+
+class _ManagerPhoneDialogState extends State<_ManagerPhoneDialog> {
+  final form = GlobalKey<FormState>();
+  late final phone = TextEditingController(text: widget.account.phone);
+  late bool required =
+      widget.account.phoneVerificationRequired || widget.channels.isNotEmpty;
+  String t(String value) => managerPhoneText(ZosLocale.of(context), value);
+  @override
+  void dispose() {
+    phone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(t('Update phone')),
+    content: SizedBox(
+      width: 400,
+      child: SingleChildScrollView(
+        child: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(widget.account.name),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('manager-update-phone'),
+                controller: phone,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: t('Manager phone number'),
+                  hintText: '+9647501234567',
+                ),
+                validator: (v) => (v ?? '').trim().isEmpty && !required
+                    ? null
+                    : RegExp(r'^\+?[0-9 ()-]{8,30}$').hasMatch((v ?? '').trim())
+                    ? null
+                    : t('Enter the manager phone number.'),
+              ),
+              CheckboxListTile(
+                key: const ValueKey('manager-update-required'),
+                value: required,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(t('Require phone activation')),
+                onChanged: (v) => setState(() => required = v == true),
+              ),
+              Text(
+                t(
+                  'Changing this number signs the manager out and requires verification again.',
+                ),
+              ),
+              if (widget.channels.isEmpty)
+                Text(
+                  t(
+                    'Enable SMS or WhatsApp verification in the owner settings first.',
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.zos('close')),
+      ),
+      FilledButton(
+        key: const ValueKey('manager-update-save'),
+        onPressed: () {
+          if (form.currentState!.validate()) {
+            Navigator.pop(context, <String, Object?>{
+              'phone': phone.text.trim(),
+              'required': required,
+            });
+          }
+        },
+        child: Text(context.zos('save')),
+      ),
+    ],
+  );
+}
+
 class _MakeStaffForm extends StatefulWidget {
   const _MakeStaffForm({
     required this.call,
     required this.onMade,
     required this.buses,
+    required this.phoneChannels,
+    required this.ready,
   });
   final ZosCall call;
   final Future<void> Function() onMade;
   final List<ZosBusInfo> buses;
+  final List<String> phoneChannels;
+  final bool ready;
 
   @override
   State<_MakeStaffForm> createState() => _MakeStaffFormState();
@@ -629,9 +781,13 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
   String role = 'manager';
   String? busId;
   bool sending = false;
+  bool requirePhone = true;
   String? problem;
 
   bool get driver => role == 'driver';
+  bool get activation =>
+      role == 'manager' && requirePhone && widget.phoneChannels.isNotEmpty;
+  String t(String value) => managerPhoneText(ZosLocale.of(context), value);
 
   @override
   void dispose() {
@@ -642,7 +798,9 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
   }
 
   Future<void> make() async {
-    if (sending || !(form.currentState?.validate() ?? false)) return;
+    if (!widget.ready || sending || !(form.currentState?.validate() ?? false)) {
+      return;
+    }
     setState(() {
       sending = true;
       problem = null;
@@ -670,6 +828,11 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
             'username': username.text.trim(),
             'password': password.text,
             'role': role,
+            if (role == 'manager' &&
+                (phone.text.trim().isNotEmpty || activation)) ...{
+              'phone': phone.text.trim(),
+              'require_phone_verification': activation,
+            },
             if (role == 'bus_driver') 'bus_id': busId,
           },
         );
@@ -699,7 +862,7 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
       setState(() => busId = null);
       await widget.onMade();
     } catch (e) {
-      if (mounted) setState(() => problem = zosReason(context, e));
+      if (mounted) setState(() => problem = t(zosReason(context, e)));
     }
     if (mounted) setState(() => sending = false);
   }
@@ -776,6 +939,42 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
             enabled: !sending,
             validator: usernameProblem(context),
           ),
+        if (role == 'manager') ...[
+          TextFormField(
+            key: const ValueKey('zos-field-manager-phone'),
+            controller: phone,
+            enabled: !sending,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              labelText: t('Manager phone number'),
+              hintText: '+9647501234567',
+            ),
+            validator: (v) => (v ?? '').trim().isEmpty && !activation
+                ? null
+                : RegExp(r'^\+?[0-9 ()-]{8,30}$').hasMatch((v ?? '').trim())
+                ? null
+                : t('Enter the manager phone number.'),
+          ),
+          CheckboxListTile(
+            key: const ValueKey('zos-manager-phone-required'),
+            value: activation,
+            onChanged: sending || widget.phoneChannels.isEmpty
+                ? null
+                : (v) => setState(() => requirePhone = v == true),
+            title: Text(t('Require phone activation')),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            subtitle: Text(
+              t(
+                widget.phoneChannels.isEmpty
+                    ? 'Enable SMS or WhatsApp verification in the owner settings first.'
+                    : 'The manager verifies this number by SMS or WhatsApp on first login.',
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         ZosField(
           fieldKey: 'staff-password',
           label: context.zos('firstPassword'),
@@ -820,7 +1019,7 @@ class _MakeStaffFormState extends State<_MakeStaffForm> {
         ZosButton(
           key: const ValueKey('zos-staff-make'),
           label: context.zos('makeButton'),
-          onPressed: sending ? null : make,
+          onPressed: sending || !widget.ready ? null : make,
         ),
         const SizedBox(height: 10),
         Text(

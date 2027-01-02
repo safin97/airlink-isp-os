@@ -91,7 +91,7 @@ void main() {
     expect(kssItemImages({}), isEmpty);
     expect(
       kssMapLink(37.1, 42.6),
-      'https://www.google.com/maps/search/?api=1&query=37.1,42.6',
+      'https://www.openstreetmap.org/?mlat=37.1&mlon=42.6#map=17/37.1/42.6',
     );
   });
 

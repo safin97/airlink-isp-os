@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 
 import 'client.dart';
+import 'manager_phone.dart';
 import 'bus_app.dart';
 import 'frame.dart';
 import 'live_feed.dart';
@@ -43,7 +44,15 @@ class ZosOffice extends StatefulWidget {
   State<ZosOffice> createState() => _ZosOfficeState();
 }
 
-enum _Stage { loading, offline, setup, signIn, newPassword, ready }
+enum _Stage {
+  loading,
+  offline,
+  setup,
+  signIn,
+  phoneActivation,
+  newPassword,
+  ready,
+}
 
 class _ZosOfficeState extends State<ZosOffice> {
   late ZosLanguage language = widget.language;
@@ -107,7 +116,11 @@ class _ZosOfficeState extends State<ZosOffice> {
     if (!mounted || next == null) return;
     setState(() {
       account = next;
-      stage = next.mustChangePassword ? _Stage.newPassword : _Stage.ready;
+      stage = next.needsPhoneVerification
+          ? _Stage.phoneActivation
+          : next.mustChangePassword
+          ? _Stage.newPassword
+          : _Stage.ready;
     });
   }
 
@@ -211,6 +224,22 @@ class _ZosOfficeState extends State<ZosOffice> {
                   ),
                 ),
                 onSignOut: signOut,
+              ),
+              _Stage.phoneActivation => ZosNarrow(
+                children: [
+                  ZosSignInHeader(
+                    title: context.zos('officeTitle'),
+                    language: language,
+                    onLanguage: pickLanguage,
+                  ),
+                  ManagerPhoneActivation(
+                    key: ValueKey('manager-activation-${account?.id}'),
+                    client: widget.client,
+                    language: language,
+                    onDone: signedIn,
+                    onSignOut: signOut,
+                  ),
+                ],
               ),
               _ => _SignInForm(
                 admin: widget.adminOnly,

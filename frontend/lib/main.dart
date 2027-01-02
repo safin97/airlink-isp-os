@@ -1,3 +1,4 @@
+import 'package:zos/zos.dart' show ZosMapsEndpoint;
 import 'telegram_settings.dart';
 import 'app_theme.dart';
 import 'device_login_profiles.dart';
@@ -73,7 +74,9 @@ Future<void> main() async {
   }.contains(zosPartFor(location)?.name)) {
     usePathUrlStrategy();
   }
-  runApp(zosAppFor(location) ?? const AirLinkApp());
+  runApp(
+    withKssOpeningAd(location, zosAppFor(location)) ?? const AirLinkApp(),
+  );
 }
 
 class AirLinkApp extends StatelessWidget {
@@ -98,7 +101,7 @@ class AirLinkApp extends StatelessWidget {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         builder: (context, child) => Directionality(
           textDirection: language.rtl ? TextDirection.rtl : TextDirection.ltr,
-          child: child!,
+          child: ZosMapsEndpoint(base: Api.base, child: child!),
         ),
         title: clientLanding ? 'AirLink Client Portal' : 'AirLink ISP OS',
         debugShowCheckedModeBanner: false,

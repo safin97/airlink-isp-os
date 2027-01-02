@@ -1,4 +1,6 @@
+import 'place_picker.dart';
 import 'dart:async';
+import 'whatsapp_signup.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -75,6 +77,7 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
   Map<String, dynamic>? me;
   String? googleClientId;
   bool emailSignup = false;
+  bool whatsappSignup = false, smsSignup = false;
   CustomerRide ride = CustomerRide.taxi;
   bool choosingRide = true;
   bool rideOpened = false;
@@ -120,6 +123,8 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
           ? '${config['google_client_id']}'
           : null;
       emailSignup = config is Map && config['email_signup'] == true;
+      whatsappSignup = config is Map && config['whatsapp_signup'] == true;
+      smsSignup = config is Map && config['sms_signup'] == true;
       if (widget.client.signedIn) {
         try {
           return signedIn(await widget.client.call('/zos/customer/me'));
@@ -235,6 +240,10 @@ class _ZosCustomerAppState extends State<ZosCustomerApp> {
       onLanguage: pickLanguage,
       googleClientId: googleClientId,
       emailSignup: emailSignup,
+      whatsappSignup: whatsappSignup,
+      smsSignup: smsSignup,
+      client: widget.client,
+      onWhatsApp: signedIn,
       googleButton: widget.googleButton ?? _browserGoogleButton,
       onSignIn: (body) => signIn('/zos/customer/login', body),
       onSignUp: (body) => signIn('/zos/customer/signup', body),
@@ -307,6 +316,10 @@ class _CustomerSignIn extends StatefulWidget {
     required this.onLanguage,
     required this.googleClientId,
     required this.emailSignup,
+    required this.whatsappSignup,
+    required this.smsSignup,
+    required this.client,
+    required this.onWhatsApp,
     required this.googleButton,
     required this.onSignIn,
     required this.onSignUp,
@@ -322,6 +335,10 @@ class _CustomerSignIn extends StatefulWidget {
 
   /// The office set up Gmail codes, so customers can register with Gmail.
   final bool emailSignup;
+  final bool whatsappSignup;
+  final bool smsSignup;
+  final ZosClient client;
+  final ValueChanged<Map<String, dynamic>> onWhatsApp;
   final GoogleButtonBuilder googleButton;
   final Future<void> Function(Map<String, Object?>) onSignIn;
   final Future<void> Function(Map<String, Object?>) onSignUp;
@@ -433,7 +450,22 @@ class _CustomerSignInState extends State<_CustomerSignIn> {
 
   @override
   Widget build(BuildContext context) =>
-      codeSentTo != null ? codeScreen(context) : signInScreen(context);
+      newAccount && !gmailSignup && (widget.whatsappSignup || widget.smsSignup)
+      ? ZosNarrow(
+          children: [
+            WhatsAppSignup(
+              client: widget.client,
+              language: widget.language,
+              whatsappEnabled: widget.whatsappSignup,
+              smsEnabled: widget.smsSignup,
+              onDone: widget.onWhatsApp,
+              onBack: () => setState(() => newAccount = false),
+            ),
+          ],
+        )
+      : codeSentTo != null
+      ? codeScreen(context)
+      : signInScreen(context);
 
   /// Step 2 of Gmail sign-up: type the code from the email.
   Widget codeScreen(BuildContext context) => Form(
@@ -557,7 +589,9 @@ class _CustomerSignInState extends State<_CustomerSignIn> {
                   value: false,
                   icon: const Icon(Icons.phone_outlined),
                   label: Text(
-                    context.zos('withPhone'),
+                    widget.whatsappSignup
+                        ? (widget.smsSignup ? 'WhatsApp / SMS' : 'WhatsApp')
+                        : (widget.smsSignup ? 'SMS' : context.zos('withPhone')),
                     key: const ValueKey('zos-signup-phone'),
                   ),
                 ),
@@ -770,6 +804,8 @@ class _CustomerHomeState extends State<_CustomerHome> {
   final toName = TextEditingController();
   LatLng? from;
   LatLng? to;
+  LatLng? selectedPlaceFocus;
+  int selectedPlaceRevision = 0;
   bool pickingFrom = true;
   Map<String, dynamic>? price;
   List<Map<String, dynamic>> routeOptions = [];
@@ -888,7 +924,14 @@ class _CustomerHomeState extends State<_CustomerHome> {
         language: widget.language,
         child: Directionality(
           textDirection: widget.language.direction,
-          child: TaxiuPlacePicker(pickup: pickup, recent: recentPlaces),
+          child: TaxiuPlacePicker(
+            pickup: pickup,
+            recent: recentPlaces,
+            mapsBase: widget.client.base,
+            mapsClient: widget.client.client,
+            mapTileProvider: widget.tileProvider,
+            initialPoint: pickup ? from : to,
+          ),
         ),
       ),
     );
@@ -901,21 +944,7 @@ class _CustomerHomeState extends State<_CustomerHome> {
     if (choice.locate) {
       useMyLocation();
     } else if (choice.place case final place?) {
-      setState(() {
-        if (pickup) {
-          from = place.point;
-          fromName.text = place.name;
-          pickingFrom = false;
-        } else {
-          to = place.point;
-          toName.text = place.name;
-        }
-        expandTrip++;
-      });
-      scheduleQuote(immediate: true);
-      try {
-        map.move(place.point, 15);
-      } catch (_) {}
+      applySelectedPlace(place, pickup);
     } else {
       setState(() {
         if (pickup) {
@@ -929,6 +958,29 @@ class _CustomerHomeState extends State<_CustomerHome> {
       });
       scheduleQuote();
     }
+  }
+
+  void applySelectedPlace(TaxiuPlace place, bool pickup) {
+    if (busy || order != null) return;
+    setState(() {
+      choosingVehicle = false;
+      problem = null;
+      selectedPlaceFocus = place.point;
+      selectedPlaceRevision++;
+      if (pickup) {
+        from = place.point;
+        fromName.text = place.name;
+        pickingFrom = false;
+      } else {
+        to = place.point;
+        toName.text = place.name;
+      }
+      expandTrip++;
+    });
+    scheduleQuote(immediate: true);
+    try {
+      map.move(place.point, 15);
+    } catch (_) {}
   }
 
   void tap(LatLng point) {
@@ -1278,6 +1330,13 @@ class _CustomerHomeState extends State<_CustomerHome> {
                     )
                   : null,
               map: CustomerVehicleMap(
+                focusPoint: selectedPlaceFocus,
+                focusRevision: selectedPlaceRevision,
+                pickingFrom: pickingFrom,
+                onPlace: (MapPlaceSelection place) => applySelectedPlace(
+                  TaxiuPlace(place.name, place.point),
+                  pickingFrom,
+                ),
                 client: widget.client,
                 controller: map,
                 tileProvider: widget.tileProvider,

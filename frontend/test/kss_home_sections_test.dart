@@ -109,6 +109,35 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'Home services show the saved section logo and retain navigation',
+    (tester) async {
+      final rows = catalogRows();
+      rows.first['icon_image'] = '/api/zos/airlink/assets/section-logo';
+      final account = session([]);
+      final opened = <String?>[];
+      await pumpHome(tester, account, rows, opened);
+      final tile = find.byKey(
+        const ValueKey('kss-home-service-section-airlink-company'),
+      );
+      final logo = find.descendant(
+        of: tile,
+        matching: find.byType(KssLogoImage),
+      );
+      expect(
+        tester.widget<KssLogoImage>(logo).source,
+        rows.first['icon_image'],
+      );
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(opened, ['section-airlink-company']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      account.dispose();
+    },
+  );
+
   for (final language in AppLanguage.values) {
     for (final width in [320.0, 1280.0]) {
       testWidgets(
@@ -123,6 +152,7 @@ void main() {
           final opened = <String?>[];
           await pumpHome(tester, account, catalogRows(), opened);
           expect(account.preferences['shortcuts'], ['wallet']);
+          expect(find.text(tr('Customize home')), findsNothing);
           for (final app in workspaceApps) {
             final id = app.id == 'restaurant' ? 'food' : 'section-${app.id}';
             final tile = find.byKey(ValueKey('kss-home-service-$id'));
@@ -151,7 +181,7 @@ void main() {
           );
           expect(
             find.byKey(const ValueKey('kss-home-service-apps')),
-            findsNothing,
+            findsOneWidget,
           );
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());

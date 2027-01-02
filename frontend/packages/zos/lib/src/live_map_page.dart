@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'live_feed.dart';
+import 'transport_map.dart';
 import 'models.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -57,6 +58,7 @@ class _LiveMapPageState extends State<LiveMapPage>
   void dispose() {
     unawaited(subscription?.cancel());
     motion.dispose();
+    map.dispose();
     super.dispose();
   }
 
@@ -103,43 +105,10 @@ class _LiveMapPageState extends State<LiveMapPage>
     final sorted = cars.values.toList()
       ..sort((a, b) => a.driverName.compareTo(b.driverName));
     final chosen = selected == null ? null : cars[selected];
-    final mapView = Stack(
-      children: [
-        FlutterMap(
-          mapController: map,
-          options: MapOptions(
-            initialCenter: zakho,
-            initialZoom: 14,
-            minZoom: 11,
-            maxZoom: 19,
-            backgroundColor: context.zosGround,
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.airlink.isp_os.zos',
-              tileProvider: widget.tileProvider,
-              tileBuilder: context.zosNight ? darkModeTileBuilder : null,
-              maxNativeZoom: 19,
-            ),
-            MarkerLayer(
-              markers: [
-                for (final car in sorted)
-                  Marker(
-                    key: ValueKey('zos-car-${car.id}'),
-                    point: drawnAt(car.id),
-                    width: 60,
-                    height: 60,
-                    child: _CarMarker(
-                      car: car,
-                      selected: car.id == selected,
-                      onTap: () => pick(car),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
+    final mapView = TransportMap(
+      controller: map,
+      tileProvider: widget.tileProvider,
+      overlays: [
         PositionedDirectional(
           start: compact ? 12 : 24,
           top: compact ? 12 : 24,
@@ -196,28 +165,12 @@ class _LiveMapPageState extends State<LiveMapPage>
             ],
           ),
         ),
-        // OpenStreetMap asks every map to show this.
-        PositionedDirectional(
-          end: 8,
-          bottom: 8,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: context.zosSurface,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              '©️ OpenStreetMap',
-              textDirection: TextDirection.ltr,
-              style: TextStyle(fontSize: 12, color: context.zosMuted),
-            ),
-          ),
-        ),
         if (chosen != null)
           PositionedDirectional(
             start: compact ? 12 : 24,
             end: compact ? 12 : null,
-            bottom: compact ? 12 : 24,
+            // Leave room for the visible map credit below the card.
+            bottom: 38,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * .45,
@@ -230,6 +183,24 @@ class _LiveMapPageState extends State<LiveMapPage>
               ),
             ),
           ),
+      ],
+      children: [
+        MarkerLayer(
+          markers: [
+            for (final car in sorted)
+              Marker(
+                key: ValueKey('zos-car-${car.id}'),
+                point: drawnAt(car.id),
+                width: 60,
+                height: 60,
+                child: _CarMarker(
+                  car: car,
+                  selected: car.id == selected,
+                  onTap: () => pick(car),
+                ),
+              ),
+          ],
+        ),
       ],
     );
     if (!widget.showList) return mapView;

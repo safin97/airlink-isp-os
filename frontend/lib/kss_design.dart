@@ -318,10 +318,12 @@ class KssImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.fallback,
   });
   final String source;
   final BoxFit fit;
   final double? width, height;
+  final Widget? fallback;
   @override
   Widget build(BuildContext context) => Image.network(
     source.startsWith('/') ? '${Api.base}$source' : source,
@@ -331,7 +333,8 @@ class KssImage extends StatelessWidget {
     cacheWidth: ((width ?? 800) * MediaQuery.devicePixelRatioOf(context))
         .clamp(64, 1600)
         .round(),
-    errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined),
+    errorBuilder: (_, _, _) =>
+        fallback ?? const Icon(Icons.image_not_supported_outlined),
     loadingBuilder: (context, child, progress) => progress == null
         ? child
         : Container(
@@ -339,6 +342,38 @@ class KssImage extends StatelessWidget {
             height: height,
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
           ),
+  );
+}
+
+/// Keeps transparent and wide logos readable without cropping their artwork.
+class KssLogoImage extends StatelessWidget {
+  const KssLogoImage(
+    this.source, {
+    super.key,
+    required this.size,
+    this.fallback = Icons.apps_rounded,
+  });
+  final String source;
+  final double size;
+  final IconData fallback;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    clipBehavior: Clip.antiAlias,
+    padding: EdgeInsets.all(size * .08),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(size * .25),
+    ),
+    child: KssImage(
+      source,
+      width: size * .84,
+      height: size * .84,
+      fit: BoxFit.contain,
+      fallback: Icon(fallback, color: kssNavy, size: size * .5),
+    ),
   );
 }
 

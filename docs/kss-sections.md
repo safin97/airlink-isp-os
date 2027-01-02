@@ -23,6 +23,56 @@ In **Manage KSS**, the owner opens **Sections & Apps**:
 2. Use **Add app** on a section to add a restaurant, shop or other business.
 3. Use **Items** on an app to manage its products and services.
 
+In **Owner Dashboard → Home layout → Show on Home**, the owner chooses which
+sections and apps appear on Home, then selects **Save**. Search the list or use
+the buttons to show/hide the listed entries together. Turning on an app adds a
+direct Home shortcut; turning off a section removes its Home tile. These choices
+are independent: a selected app can appear directly even when its section is
+not on Home. Apps and sections remain available through the Apps tab.
+
+Home visibility also applies to popular shortcuts, the AirLink Home card and
+promotions targeting a hidden app. Existing sections stay visible until the
+owner changes their switches. All customers follow the owner's shortcut ordering
+and visibility. The customer **Customize home** button is removed; customer
+preference requests cannot edit Home shortcuts. Legacy shortcut preferences are
+preserved but no longer affect Home. Language, appearance, favorites and balance
+privacy remain customer settings. Globally
+hidden or disabled catalog entries cannot be enabled from this screen. Managers
+cannot save Home settings. Customer devices refresh the saved configuration
+within 60 seconds, or immediately when Home is refreshed; offline devices use
+their last saved configuration. Saving Home settings preserves catalog entries,
+items, manager assignments, orders, accounts and customer preferences.
+
+In **Owner Dashboard → Home layout → Add shortcut / Edit shortcut**, choose
+**Upload logo** to attach a PNG, JPG or WebP image up to 8 MB. Transparent logos
+are supported. **Replace logo** changes the picture and **Remove logo** restores
+the linked app/section logo or the standard shortcut icon. Save the shortcut,
+then select **Save** on Home layout to publish it. The logo appears in Services,
+Popular Services and the owner's shortcut list. Only owners may upload shortcut
+artwork or publish the Home configuration. Uploaded images use the existing
+image storage and optimization service; replacing or removing one does not
+delete assets that other entries might share.
+
+
+The **Add/Edit section** and **Add/Edit app** pages show a **Logo** control at
+the top. Upload a PNG, JPG or WebP image up to 8 MB, preview it, then save.
+Transparent and wide logos keep their proportions on Home services, section
+and app cards, search results and management cards. **Replace logo** changes
+only the logo; **Remove logo** restores the default icon without removing the
+cover image. Uploads preserve transparency and are resized to at most 1600 px.
+Owners manage section logos. App managers can upload a logo while creating an
+app and replace or remove logos on their assigned apps.
+
+In **Orders**, the assigned app or item manager can choose a preparation time
+when accepting an order (15, 30, 45 or 60 minutes, or a custom whole number from
+1 to 1440). Accepted orders also have **Set/Change preparation time**. Times
+start when saved and survive reloads. The customer and manager see a countdown
+in the order and order list, synchronized to the server clock. Orders refresh
+every 5 seconds while open; lists refresh every 15 seconds. The countdown is
+an estimate: reaching zero shows that the estimate has passed. The manager
+still selects **Done** to confirm completion. Courier delivery estimates remain
+separate. Unrelated managers and customers cannot change preparation times.
+
 Editing an app also lets the owner move it to another section. Sections and apps
 retain translation, ordering and visibility controls. Apps retain manager controls.
 Managers continue to manage only their assigned apps or items; section management
@@ -80,3 +130,60 @@ available inside their sections, including any items already stored on them.
 Customer section links use `/KSS/customer?section=SECTION_ID`; owner links use
 `/KSS?section=SECTION_ID`. Existing `?app=APP_ID` and built-in service links still
 work. Browser Back and Forward follow the section and app navigation.
+
+
+### Manager workspace and per-shop layout
+
+Managers signing in at `/KSS/manage` open their assigned shop workspace. They can
+switch shops, view shop details, edit their assigned apps and items, and open an
+order inbox with new, preparation, message and all-order filters. The inbox
+refreshes every 15 seconds and shows the latest 200 accessible orders; opening an
+order uses the existing accept/refuse, preparation timer, chat and completion
+workflow. All assigned orders remains available for historical orders. Existing
+flight, service and cash-withdrawal tools retain their original permissions.
+
+The owner can use **Owner Dashboard → Manager panels** to select a shop, add or
+remove dashboard tools, move them up, choose an accent and edit the panel title
+and welcome message in English, Badini, Sorani and Arabic. Only tools applicable
+to the app mode and manager scope appear. Changes reach open manager workspaces
+within 30 seconds or on refresh. These are presentation controls, not permission
+grants; use the existing manager assignments and account permissions for access.
+
+Each app's layout is stored independently in `kss_manager_panel:<app_id>`, using
+owner-only `GET/PUT /api/zos/kss/apps/{app_id}/panel`, validation, optimistic
+version checks and audit records. `/apps/mine` includes only the layouts for
+accessible apps; customer catalog responses do not include internal panel text.
+No database migration is required. The orders management endpoint accepts an
+optional `app_id`, enforcing existing order visibility before its result limit.
+
+
+### Manager activation with SMS or WhatsApp
+
+In **Owner Dashboard → Managers & permissions**, new manager forms include a
+phone number and **Require phone activation**. This is on by default when at
+least one channel is enabled in the existing SMS & WhatsApp signup settings.
+The owner can opt out for an account; older API clients that omit the new fields
+keep their previous account-creation behaviour. Existing accounts are not forced
+to verify by the migration.
+
+The manager signs in using the username and temporary password, chooses an
+available channel, consents to the verification message, and enters the code.
+The number is set by the owner and cannot be changed on the activation screen.
+The manager still changes their temporary password before entering the panel.
+The owner can add or change a number using **Update phone** on the account row;
+changing a required number revokes sessions and requires fresh verification.
+
+Verification uses the existing encrypted Twilio Verify configuration. Manager
+and customer sends share the 60-second cooldown, five sends per phone per day,
+and the owner's total daily limit. Manager challenges expire after 10 minutes,
+allow at most five code checks, and are bound to the staff account, signed-in
+session, phone, channel and configuration version. Successful activation rotates
+the session and is audited. Stopped accounts cannot self-reactivate. The usual
+manager permissions and app assignments still apply after verification.
+
+Endpoints: authenticated `/api/zos/manager/phone/status`, `/start`, `/confirm`,
+and owner-only `PUT /api/zos/staff/{staff_id}/phone`. Staff responses include
+verification status; no OTP or provider credentials are returned. Deployments
+must apply Alembic revision `d3f5a7b9c1e4`. The local preview applies the migration
+with a SQLite backup on restart. Automated tests use mocked Twilio responses;
+real handset delivery is verified by the manager when requesting their code.

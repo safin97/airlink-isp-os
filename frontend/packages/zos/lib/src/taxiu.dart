@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'strings.dart';
 import 'theme.dart';
+import 'place_picker.dart';
+import 'map_words.dart';
+import 'package:http/http.dart' as http;
+import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 /// Places are taken from the signed-in customer's own trips, never invented.
 class TaxiuPlace {
@@ -51,8 +55,16 @@ class TaxiuPlacePicker extends StatefulWidget {
     super.key,
     required this.pickup,
     required this.recent,
+    this.mapsBase,
+    this.mapsClient,
+    this.mapTileProvider,
+    this.initialPoint,
   });
   final bool pickup;
+  final String? mapsBase;
+  final http.Client? mapsClient;
+  final TileProvider? mapTileProvider;
+  final LatLng? initialPoint;
   final List<TaxiuPlace> recent;
   @override
   State<TaxiuPlacePicker> createState() => _TaxiuPlacePickerState();
@@ -112,7 +124,32 @@ class _TaxiuPlacePickerState extends State<TaxiuPlacePicker> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 children: [
-                  if (widget.pickup)
+                  if (query.isEmpty && widget.mapsBase != null)
+                    ListTile(
+                      key: const ValueKey('taxiu-picker-search'),
+                      leading: const Icon(Icons.search),
+                      title: Text(mapText(context, 'Search map')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final selected = await showMapPlacePicker(
+                          context,
+                          base: widget.mapsBase!,
+                          client: widget.mapsClient,
+                          tileProvider: widget.mapTileProvider,
+                          pickup: widget.pickup,
+                          initialPoint: widget.initialPoint,
+                        );
+                        if (context.mounted && selected != null) {
+                          Navigator.pop(
+                            context,
+                            TaxiuPlaceChoice(
+                              place: TaxiuPlace(selected.name, selected.point),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  if (query.isEmpty && widget.pickup)
                     ListTile(
                       key: const ValueKey('taxiu-picker-gps'),
                       leading: const Icon(Icons.my_location),
@@ -122,14 +159,15 @@ class _TaxiuPlacePickerState extends State<TaxiuPlacePicker> {
                         const TaxiuPlaceChoice(locate: true),
                       ),
                     ),
-                  ListTile(
-                    key: const ValueKey('taxiu-picker-map'),
-                    leading: const Icon(Icons.map_outlined),
-                    title: Text(context.zos('taxiuChooseOnMap')),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () =>
-                        Navigator.pop(context, const TaxiuPlaceChoice()),
-                  ),
+                  if (query.isEmpty)
+                    ListTile(
+                      key: const ValueKey('taxiu-picker-map'),
+                      leading: const Icon(Icons.map_outlined),
+                      title: Text(context.zos('taxiuChooseOnMap')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          Navigator.pop(context, const TaxiuPlaceChoice()),
+                    ),
                   const Divider(indent: 20, endIndent: 20),
                   Padding(
                     padding: const EdgeInsets.symmetric(

@@ -286,6 +286,8 @@ class StaffInput(BaseModel):
     role: Literal['manager', 'viewer', 'bus_driver']
     bus_id: Optional[str] = Field(default=None, min_length=1, max_length=36)
     permissions: Optional[List[StaffPermission]] = None
+    phone: str = Field(default='', max_length=30)
+    require_phone_verification: bool = False
 
 
 class StaffChange(BaseModel):
@@ -405,7 +407,10 @@ def staff_view(staff):
     if staff.role == 'bus_driver':
         permissions = []
     return {'id': staff.id, 'username': staff.username, 'name': staff.name, 'role': staff.role,
-            'bus_id': staff.bus_id,
+            'bus_id': staff.bus_id, 'phone': staff.phone,
+            'phone_verification_required': staff.phone_verification_required,
+            'phone_verified': staff.phone_verified_at is not None,
+            'needs_phone_verification': needs_manager_phone(staff),
             'permissions': permissions, 'status': staff.status, 'must_change_password': staff.must_change_password,
             'last_login_at': iso(staff.last_login_at), 'created_at': iso(staff.created_at)}
 
@@ -488,6 +493,10 @@ class Office:
             self.staff.role == 'owner' or permission in staff_permissions(self.staff.permissions or []))
 
 
+def needs_manager_phone(staff):
+    return staff.role == 'manager' and staff.phone_verification_required and staff.phone_verified_at is None
+
+
 def office_session(credentials: HTTPAuthorizationCredentials = Depends(bearer), db=Depends(get_db)):
     row = session_subject('staff', credentials, db)
     staff = db.get(ZosStaff, row.subject_id)
@@ -497,6 +506,8 @@ def office_session(credentials: HTTPAuthorizationCredentials = Depends(bearer), 
 
 
 def office(ctx=Depends(office_session)):
+    if needs_manager_phone(ctx.staff):
+        raise HTTPException(403, 'Verify your phone number to activate your manager account.')
     if ctx.staff.must_change_password:
         raise HTTPException(403, 'Change your password first')
     if ctx.staff.role == 'bus_driver':
@@ -617,21 +628,26 @@ def staff_password(data: ChangePassword, request: Request, ctx=Depends(office_se
 
 @router.get('/staff')
 def staff_list(ctx=Depends(owner_only), db=Depends(get_db)):
+    from .kss_whatsapp import ready
     rows = db.scalars(select(ZosStaff).order_by(ZosStaff.created_at))
     lines = {line.id: line for line in db.scalars(select(ZosBusLine))}
     buses = db.scalars(select(ZosBus).order_by(ZosBus.number))
     return {'staff': [staff_view(s) for s in rows], 'permissions': list(STAFF_PERMISSIONS), 'defaults': ROLE_DEFAULTS,
+            'manager_phone_channels': [c for c in ('sms', 'whatsapp') if ready(db, c)],
             'buses': [bus_view(bus, lines) for bus in buses]}
 
 
 @router.post('/staff', status_code=201)
 def staff_create(data: StaffInput, ctx=Depends(owner_only), db=Depends(get_db)):
+    from .kss_manager_phone import validate_phone
+    phone = validate_phone(db, data.role, data.phone, data.require_phone_verification)
     if db.scalar(select(ZosStaff).where(ZosStaff.username == data.username)):
         raise HTTPException(409, 'This username is already used')
     permissions = ROLE_DEFAULTS[data.role] if data.permissions is None else data.permissions
     validate_staff_bus(db, data.role, data.bus_id, permissions)
     staff = ZosStaff(username=data.username, name=data.name, password_hash=hasher.hash(data.password), role=data.role,
-                     bus_id=data.bus_id, permissions=staff_permissions(permissions), status='active', must_change_password=True)
+                     bus_id=data.bus_id, permissions=staff_permissions(permissions), status='active', must_change_password=True,
+                     phone=phone, phone_verification_required=data.require_phone_verification)
     db.add(staff)
     db.commit()
     return staff_view(staff)
@@ -1149,7 +1165,9 @@ def driver_order_action(order_id: int, action: Literal['accept', 'refuse', 'pick
 @router.get('/customer/config')
 def customer_config(db=Depends(get_db)):
     """Public: what the sign-in page offers."""
-    return {'google_client_id': setting(db, 'google_client_id'), 'email_signup': mail_ready(db)}
+    from .kss_whatsapp import ready
+    return {'google_client_id': setting(db, 'google_client_id'), 'email_signup': mail_ready(db),
+            'whatsapp_signup': ready(db, 'whatsapp'), 'sms_signup': ready(db, 'sms')}
 
 
 def signed_in(db, customer):
@@ -1164,8 +1182,12 @@ def signed_in(db, customer):
 
 @router.post('/customer/signup', status_code=201)
 def customer_signup(data: CustomerSignup, request: Request, db=Depends(get_db)):
+    from .kss_whatsapp import config as whatsapp_config, taken
+    cfg = whatsapp_config(db)
+    if cfg['enabled'] or cfg['sms_enabled']:
+        raise HTTPException(409, 'Verify your phone number before creating an account.')
     rate(request, 'signup', data.phone)
-    if db.scalar(select(ZosCustomer).where(ZosCustomer.phone == data.phone)):
+    if taken(db, data.phone):
         raise HTTPException(409, 'This phone number already has an account; sign in')
     customer = ZosCustomer(name=data.name, phone=data.phone, password_hash=hasher.hash(data.password))
     db.add(customer)
@@ -1178,6 +1200,10 @@ def customer_login(data: LoginInput, request: Request, db=Depends(get_db)):
     rate(request, 'login', data.phone or data.email)
     where = ZosCustomer.phone == data.phone if data.phone else ZosCustomer.email == data.email
     customer = db.scalar(select(ZosCustomer).where(where))
+    if not customer and data.phone:
+        from .kss_whatsapp import aliases
+        matches = list(db.scalars(select(ZosCustomer).where(ZosCustomer.phone.in_(aliases(data.phone)))))
+        customer = matches[0] if len(matches) == 1 else None
     check_login(customer, data.password)
     return signed_in(db, customer)
 

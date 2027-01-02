@@ -471,8 +471,141 @@ String _summary(Map<String, dynamic> order) => [
     '${line['quantity']} × ${_name(line['name'])}',
 ].join(', ');
 
-class _OrderTile extends StatelessWidget {
-  const _OrderTile({
+/// A server-based estimate. Reaching zero never marks an order as finished.
+class KssOrderCountdown extends StatefulWidget {
+  const KssOrderCountdown({
+    super.key,
+    required this.order,
+    this.compact = false,
+    this.now = DateTime.now,
+  });
+  final Map<String, dynamic> order;
+  final bool compact;
+  final DateTime Function() now;
+
+  @override
+  State<KssOrderCountdown> createState() => _KssOrderCountdownState();
+}
+
+class _KssOrderCountdownState extends State<KssOrderCountdown>
+    with WidgetsBindingObserver {
+  Timer? timer;
+  DateTime? deadline;
+  DateTime? get readyAt => DateTime.tryParse(
+    '${_map(widget.order['preparation'])['ready_at'] ?? ''}',
+  );
+  int get seconds => deadline == null
+      ? 0
+      : (deadline!.difference(widget.now()).inMilliseconds / 1000).ceil().clamp(
+          0,
+          86400,
+        );
+  bool get visible => widget.order['status'] == 'accepted' && readyAt != null;
+
+  void sync() {
+    timer?.cancel();
+    final server =
+        DateTime.tryParse('${widget.order['server_time'] ?? ''}') ??
+        widget.now();
+    deadline = readyAt == null
+        ? null
+        : widget.now().add(readyAt!.difference(server));
+    if (visible && seconds > 0) {
+      timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() {});
+        if (seconds == 0) timer?.cancel();
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    sync();
+  }
+
+  @override
+  void didUpdateWidget(KssOrderCountdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order['server_time'] != widget.order['server_time'] ||
+        oldWidget.order['status'] != widget.order['status'] ||
+        _map(oldWidget.order['preparation'])['ready_at'] !=
+            _map(widget.order['preparation'])['ready_at']) {
+      sync();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) return const SizedBox.shrink();
+    final left = seconds;
+    final duration =
+        '${(left ~/ 60).toString().padLeft(2, '0')}:${(left % 60).toString().padLeft(2, '0')}';
+    final label = left > 0
+        ? '${tr('Time left')}: $duration'
+        : tr('Preparation estimate has passed');
+    if (widget.compact) {
+      return Text(
+        label,
+        key: const ValueKey('kss-order-countdown'),
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('kss-order-preparation-card'),
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: .5),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.timer_outlined, color: scheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  key: const ValueKey('kss-order-countdown'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  left > 0
+                      ? '${tr('Estimated ready at')}: ${_time(readyAt!.toIso8601String())}'
+                      : tr('Waiting for the manager to mark your order done.'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class KssOrderTile extends StatelessWidget {
+  const KssOrderTile({
+    super.key,
     required this.order,
     required this.onTap,
     this.office = false,
@@ -491,13 +624,20 @@ class _OrderTile extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         title: Text(_summary(order)),
-        subtitle: Text(
-          [
-            if (office) '${contact['name'] ?? ''} · ${contact['phone'] ?? ''}',
-            '${tr(_statusWord(status))} · ${_time(order['created_at'])}',
-            if (order['total_iqd'] != null) iqd(order['total_iqd']),
-            if (order['wallet_paid'] == true) tr('Wallet payment received'),
-          ].join('\n'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              [
+                if (office)
+                  '${contact['name'] ?? ''} · ${contact['phone'] ?? ''}',
+                '${tr(_statusWord(status))} · ${_time(order['created_at'])}',
+                if (order['total_iqd'] != null) iqd(order['total_iqd']),
+                if (order['wallet_paid'] == true) tr('Wallet payment received'),
+              ].join('\n'),
+            ),
+            KssOrderCountdown(order: order, compact: true),
+          ],
         ),
         isThreeLine: office,
         leading: Icon(Icons.receipt_long, color: _statusColor(status)),
@@ -530,14 +670,30 @@ class KssMyOrders extends StatefulWidget {
 class _KssMyOrdersState extends State<KssMyOrders> {
   List<Map<String, dynamic>>? orders;
   String? problem;
+  Timer? refresh;
+  bool loading = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.client.signedIn) unawaited(load());
+    refresh = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (widget.client.signedIn &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        unawaited(load());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    refresh?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
+    if (loading || !mounted) return;
+    loading = true;
     try {
       final data = await widget.client.call('/zos/kss/orders/mine');
       if (!mounted) return;
@@ -549,7 +705,9 @@ class _KssMyOrdersState extends State<KssMyOrders> {
         ];
       });
     } catch (e) {
-      if (mounted) setState(() => problem = _reason(e));
+      if (mounted && orders == null) setState(() => problem = _reason(e));
+    } finally {
+      loading = false;
     }
   }
 
@@ -589,7 +747,7 @@ class _KssMyOrdersState extends State<KssMyOrders> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   for (final o in orders!)
-                    _OrderTile(
+                    KssOrderTile(
                       order: o,
                       onTap: () async {
                         await Navigator.of(context).push(
@@ -608,6 +766,123 @@ class _KssMyOrdersState extends State<KssMyOrders> {
               ),
       ),
     ),
+  );
+}
+
+class _OrderAnswerDialog extends StatefulWidget {
+  const _OrderAnswerDialog({
+    required this.title,
+    required this.allowTime,
+    this.requireTime = false,
+    this.minutes,
+  });
+  final String title;
+  final bool allowTime, requireTime;
+  final int? minutes;
+
+  @override
+  State<_OrderAnswerDialog> createState() => _OrderAnswerDialogState();
+}
+
+class _OrderAnswerDialogState extends State<_OrderAnswerDialog> {
+  final form = GlobalKey<FormState>();
+  final note = TextEditingController();
+  late final minutes = TextEditingController(
+    text: widget.minutes?.toString() ?? '',
+  );
+
+  @override
+  void dispose() {
+    note.dispose();
+    minutes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr(widget.title)),
+    content: SingleChildScrollView(
+      child: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.allowTime) ...[
+              Text(tr('Minutes from now until the order is ready.')),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('kss-order-preparation-minutes'),
+                controller: minutes,
+                keyboardType: TextInputType.number,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: tr(
+                    widget.requireTime
+                        ? 'Preparation time (minutes)'
+                        : 'Preparation time (minutes, optional)',
+                  ),
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+                validator: (value) {
+                  if (!widget.requireTime && (value ?? '').trim().isEmpty) {
+                    return null;
+                  }
+                  final parsed = int.tryParse((value ?? '').trim());
+                  return parsed == null || parsed < 1 || parsed > 1440
+                      ? tr('Enter a whole number from 1 to 1440 minutes.')
+                      : null;
+                },
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final value in [15, 30, 45, 60])
+                    ChoiceChip(
+                      key: ValueKey('kss-order-preparation-$value'),
+                      label: Text('$value ${tr('minutes')}'),
+                      selected: int.tryParse(minutes.text) == value,
+                      onSelected: (_) =>
+                          setState(() => minutes.text = '$value'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+            TextField(
+              key: const ValueKey('kss-order-answer-note'),
+              controller: note,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: tr('Message to the customer (optional)'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(tr('Cancel')),
+      ),
+      FilledButton(
+        key: const ValueKey('kss-order-answer-ok'),
+        onPressed: () {
+          if (!form.currentState!.validate()) return;
+          Navigator.pop(context, <String, dynamic>{
+            'note': note.text.trim(),
+            if (widget.allowTime && minutes.text.trim().isNotEmpty)
+              'preparation_minutes': int.parse(minutes.text.trim()),
+          });
+        },
+        child: Text(tr(widget.title)),
+      ),
+    ],
   );
 }
 
@@ -635,6 +910,8 @@ class _KssOrderChatState extends State<KssOrderChat> {
   Map<String, dynamic>? order;
   Timer? timer;
   bool busy = false;
+  bool loading = false;
+  int generation = 0;
   String? problem;
 
   String get path => widget.office
@@ -656,15 +933,22 @@ class _KssOrderChatState extends State<KssOrderChat> {
   }
 
   Future<void> load() async {
+    if (busy || loading) return;
+    loading = true;
+    final request = generation;
     try {
       final data = await widget.client.call(path);
-      if (mounted) setState(() => order = _map(data));
+      if (mounted && request == generation) setState(() => order = _map(data));
     } catch (e) {
       if (mounted && order == null) setState(() => problem = _reason(e));
+    } finally {
+      loading = false;
     }
   }
 
   Future<void> post(String what, [Map<String, dynamic>? body]) async {
+    if (busy) return;
+    generation++;
     setState(() {
       busy = true;
       problem = null;
@@ -691,34 +975,24 @@ class _KssOrderChatState extends State<KssOrderChat> {
   }
 
   Future<void> answer(String what, String title) async {
-    final note = TextEditingController();
-    final ok = await showDialog<bool>(
+    final currentReady = _map(order?['preparation'])['ready_at'];
+    final body = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr(title)),
-        content: TextField(
-          key: const ValueKey('kss-order-answer-note'),
-          controller: note,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: tr('Message to the customer (optional)'),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr('Cancel')),
-          ),
-          FilledButton(
-            key: const ValueKey('kss-order-answer-ok'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr(title)),
-          ),
-        ],
+      builder: (_) => _OrderAnswerDialog(
+        title: title,
+        allowTime: what == 'accept' || what == 'preparation',
+        requireTime: what == 'preparation',
+        minutes: what == 'preparation'
+            ? (_map(order?['preparation'])['minutes'] as int? ?? 30)
+            : null,
       ),
     );
-    if (ok == true) await post(what, {'note': note.text.trim()});
+    if (body != null && mounted) {
+      await post(what, {
+        ...body,
+        if (what == 'preparation') 'expected_ready_at': currentReady,
+      });
+    }
   }
 
   @override
@@ -757,6 +1031,7 @@ class _KssOrderChatState extends State<KssOrderChat> {
                             ),
                           ),
                           const SizedBox(height: 8),
+                          KssOrderCountdown(order: o),
                           for (final line in o['lines'] as List? ?? const [])
                             Text(
                               '${line['quantity']} × ${_name(line['name'])}'
@@ -911,6 +1186,26 @@ class _KssOrderChatState extends State<KssOrderChat> {
                                     label: Text(tr('Accept')),
                                   ),
                                 if (status == 'accepted')
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'kss-order-preparation',
+                                    ),
+                                    onPressed: busy
+                                        ? null
+                                        : () => answer(
+                                            'preparation',
+                                            'Save preparation time',
+                                          ),
+                                    icon: const Icon(Icons.timer_outlined),
+                                    label: Text(
+                                      tr(
+                                        _map(o['preparation']).isEmpty
+                                            ? 'Set preparation time'
+                                            : 'Change preparation time',
+                                      ),
+                                    ),
+                                  ),
+                                if (status == 'accepted')
                                   FilledButton.icon(
                                     key: const ValueKey('kss-order-done'),
                                     onPressed: busy
@@ -1055,7 +1350,13 @@ class _Bubble extends StatelessWidget {
 
 /// KSS office → the orders of the items this account runs.
 class KssOrdersOffice extends StatefulWidget {
-  const KssOrdersOffice({super.key, required this.client, this.titles});
+  const KssOrdersOffice({
+    super.key,
+    required this.client,
+    this.titles,
+    this.appId,
+  });
+  final String? appId;
   final ZosClient client;
 
   /// App names by id, to show which app an order is from.
@@ -1069,23 +1370,40 @@ class _KssOrdersOfficeState extends State<KssOrdersOffice> {
   List<Map<String, dynamic>>? orders;
   String show = 'open';
   String? problem;
+  Timer? refresh;
+  bool loading = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(load());
+    refresh = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (ModalRoute.of(context)?.isCurrent != false) unawaited(load());
+    });
+  }
+
+  @override
+  void dispose() {
+    refresh?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
+    if (loading || !mounted) return;
+    loading = true;
     try {
-      final data = await widget.client.call('/zos/kss/orders/manage');
+      final data = await widget.client.call(
+        '/zos/kss/orders/manage${widget.appId == null ? '' : '?app_id=${Uri.encodeQueryComponent(widget.appId!)}'}',
+      );
       if (!mounted) return;
       setState(() {
         problem = null;
         orders = [for (final o in data['orders'] as List) _map(o)];
       });
     } catch (e) {
-      if (mounted) setState(() => problem = _reason(e));
+      if (mounted && orders == null) setState(() => problem = _reason(e));
+    } finally {
+      loading = false;
     }
   }
 
@@ -1143,7 +1461,7 @@ class _KssOrdersOfficeState extends State<KssOrdersOffice> {
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                     ),
-                  _OrderTile(
+                  KssOrderTile(
                     order: o,
                     office: true,
                     onTap: () async {

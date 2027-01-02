@@ -24,7 +24,7 @@ STATIC_FILES = {
 }
 RESPONSE_HEADERS = {
     'content-type', 'content-length', 'content-disposition', 'content-range',
-    'accept-ranges', 'etag', 'last-modified', 'location', 'retry-after', 'vary',
+    'accept-ranges', 'cache-control', 'expires', 'age', 'etag', 'last-modified', 'location', 'retry-after', 'vary',
 }
 
 
@@ -58,7 +58,11 @@ def create_app(web=ROOT / 'frontend/build/web', upstream='http://127.0.0.1:18080
     async def security_headers(request, call_next):
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'no-referrer'
+        # Browser map requests must identify the site to the tile provider.
+        # Keep API responses private; cross-origin assets receive only the origin.
+        response.headers['Referrer-Policy'] = (
+            'no-referrer' if request.url.path.startswith('/api/') and not request.url.path.startswith('/api/zos/vehicle-renderer/') else 'strict-origin-when-cross-origin'
+        )
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
         response.headers['Content-Security-Policy'] = "frame-ancestors 'self'"
         response.headers['Cache-Control'] = 'no-store' if request.url.path.startswith('/api/') else 'no-cache'

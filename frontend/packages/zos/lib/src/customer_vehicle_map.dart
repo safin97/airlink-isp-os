@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'client.dart';
+import 'place_picker.dart';
 import 'strings.dart';
 import 'models.dart';
 import 'vehicle_models_page.dart';
@@ -22,6 +23,10 @@ class CustomerVehicleMap extends StatefulWidget {
     required this.pins,
     this.route,
     this.tileProvider,
+    this.onPlace,
+    this.pickingFrom = false,
+    this.focusPoint,
+    this.focusRevision = 0,
   });
   final ZosClient client;
   final MapController controller;
@@ -30,6 +35,10 @@ class CustomerVehicleMap extends StatefulWidget {
   final ValueChanged<LatLng> onTap;
   final ZosRoadRoute? route;
   final TileProvider? tileProvider;
+  final ValueChanged<MapPlaceSelection>? onPlace;
+  final bool pickingFrom;
+  final LatLng? focusPoint;
+  final int focusRevision;
   @override
   State<CustomerVehicleMap> createState() => _CustomerVehicleMapState();
 }
@@ -176,6 +185,7 @@ class _CustomerVehicleMapState extends State<CustomerVehicleMap>
     final fallback = AnimatedBuilder(
       animation: motion,
       builder: (context, _) => ZosMap(
+        showSearch: false,
         controller: widget.controller,
         tileProvider: widget.tileProvider,
         minZoom: 8,
@@ -194,20 +204,42 @@ class _CustomerVehicleMapState extends State<CustomerVehicleMap>
       ),
     );
     if (widget.tileProvider != null) return fallback;
-    return VehicleSurface(
-      base: widget.client.base,
-      mode: 'map',
-      state: {
-        'cars': cars,
-        'pins': widget.pins,
-        'route':
-            widget.route?.points
-                .map((p) => [p.longitude, p.latitude])
-                .toList() ??
-            [],
-      },
-      onTap: (lat, lng) => widget.onTap(LatLng(lat, lng)),
-      fallback: fallback,
+    return Column(
+      children: [
+        MapSearchBar(
+          base: widget.client.base,
+          client: widget.client.client,
+          pickup: widget.pickingFrom,
+          initialPoint: widget.focusPoint,
+          onSelected: (place) {
+            if (widget.onPlace != null) {
+              widget.onPlace!(place);
+            } else {
+              widget.onTap(place.point);
+            }
+          },
+        ),
+        Expanded(
+          child: VehicleSurface(
+            base: widget.client.base,
+            mode: 'map',
+            state: {
+              if (widget.focusPoint case final point?)
+                'focus': [point.longitude, point.latitude],
+              'focusRevision': widget.focusRevision,
+              'cars': cars,
+              'pins': widget.pins,
+              'route':
+                  widget.route?.points
+                      .map((p) => [p.longitude, p.latitude])
+                      .toList() ??
+                  [],
+            },
+            onTap: (lat, lng) => widget.onTap(LatLng(lat, lng)),
+            fallback: fallback,
+          ),
+        ),
+      ],
     );
   }
 }

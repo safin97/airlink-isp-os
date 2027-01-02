@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:zos/src/live_map_page.dart' show LiveMapPage;
 import 'package:zos/zos.dart';
 
 class TestTiles extends TileProvider {
@@ -54,6 +55,44 @@ Future<FakeFeed> openZos(
 }
 
 void main() {
+  for (final width in [320.0, 1280.0]) {
+    testWidgets(
+      'map attribution stays visible below the driver card at $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final feed = FakeFeed();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LiveMapPage(
+                feed: feed,
+                tileProvider: TestTiles(),
+                showList: false,
+              ),
+            ),
+          ),
+        );
+        feed.controller.add(
+          ZosFeedUpdate([car('1', 'Omar', CarStatus.free, 37.1436, 42.6820)]),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('zos-car-1')));
+        await tester.pumpAndSettle();
+        final credit = find.text('© OpenStreetMap contributors');
+        expect(credit.hitTestable(), findsOneWidget);
+        final card = tester.getRect(
+          find.byKey(const ValueKey('zos-driver-card')),
+        );
+        expect(card.bottom, lessThan(tester.getRect(credit).top));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await feed.controller.close();
+      },
+    );
+  }
+
   testWidgets('main live map hides bus routes and their legend', (
     tester,
   ) async {
@@ -88,7 +127,7 @@ void main() {
   ) async {
     final feed = await openZos(tester);
     expect(find.text('Connecting to the KSS server…'), findsOneWidget);
-    expect(find.text('©️ OpenStreetMap'), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
 
     feed.controller.add(
       ZosFeedUpdate([
